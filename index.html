@@ -1,611 +1,1975 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<title>国に敗れて山河あり - プロトタイプ</title>
-<style>
-  body {
-    margin: 0;
-    background-color: #1a1c20;
-    color: #f0f0f0;
-    font-family: 'Helvetica Neue', Arial, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    user-select: none;
-  }
-  #header {
-    width: 800px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 0;
-  }
-  #timer-box {
-    font-size: 18px;
-    font-weight: bold;
-    background: #2b2e36;
-    padding: 8px 16px;
-    border-radius: 6px;
-    border: 1px solid #444;
-  }
-  #supply-gauge {
-    width: 150px;
-    height: 10px;
-    background: #444;
-    border-radius: 5px;
-    overflow: hidden;
-    display: inline-block;
-    margin-left: 10px;
-    vertical-align: middle;
-  }
-  #supply-bar {
-    width: 0%;
-    height: 100%;
-    background: #4caf50;
-    transition: width 0.1s linear;
-  }
-  canvas {
-    background-color: #242830;
-    border: 2px solid #444;
-    border-radius: 8px;
-    cursor: pointer;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.5);
-  }
-  #controls {
-    width: 800px;
-    margin-top: 12px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: #2b2e36;
-    padding: 10px 15px;
-    border-radius: 8px;
-    box-sizing: border-box;
-  }
-  .ratio-btn {
-    background: #3a3f4b;
-    color: #fff;
-    border: 1px solid #555;
-    padding: 6px 10px;
-    margin: 0 2px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-weight: bold;
-  }
-  .ratio-btn.active {
-    background: #2196f3;
-    border-color: #64b5f6;
-  }
-  #guide {
-    font-size: 13px;
-    color: #bbb;
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>陣取り戦略RTT</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #0b1120;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      cursor: grab;
+    }
+    #gameCanvas:active {
+      cursor: grabbing;
+    }
+    #ratio-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 9999px;
+      background: rgba(51, 65, 85, 0.95);
+      outline: none;
+      cursor: pointer;
+    }
+    #ratio-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #3b82f6;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.7);
+      cursor: pointer;
+    }
+    #ratio-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #3b82f6;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.7);
+      cursor: pointer;
+    }
+    #minimapCanvas {
+      display: block;
+      width: 152px;
+      height: 114px;
+      touch-action: none;
+      cursor: pointer;
+    }
+    @media (max-width: 480px) {
+      #minimapCanvas {
+        width: 124px;
+        height: 93px;
+      }
+    }
+  </style>
 </head>
-<body>
+<body class="bg-slate-950 text-slate-100 overflow-hidden">
+  <canvas id="gameCanvas"></canvas>
 
-<div id="header">
-  <div><strong>国に敗れて山河あり (Prototype v0.1)</strong></div>
-  <div id="timer-box">
-    次の補給まで: <span id="timer-text">15.0</span>s
-    <div id="supply-gauge"><div id="supply-bar"></div></div>
+  <!-- 上部HUD：行を厳密に分離して重なりを防止 -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none flex flex-col gap-2 px-3 pt-[max(10px,env(safe-area-inset-top))]">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <div class="pointer-events-auto inline-flex items-center gap-2.5 bg-slate-900/90 border border-slate-400/30 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg">
+        <span id="map-name" class="text-sky-300 pr-1 border-r border-slate-600">双河の要塞</span>
+        <div id="faction-stats" class="flex items-center gap-2.5 tabular-nums"></div>
+      </div>
+
+      <div class="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-end">
+        <div id="troop-status-badge" class="inline-flex items-center gap-2 bg-slate-900/90 border border-amber-400/35 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg tabular-nums text-amber-200">
+          <span id="castle-stat">城0 (1.00x)</span>
+          <span class="text-slate-600">|</span>
+          <span id="stable-stat">厩舎0 (1.00x速)</span>
+        </div>
+        <button id="btn-style" type="button" class="bg-slate-900/90 hover:bg-slate-800 text-slate-50 border border-slate-400/35 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg active:scale-95 transition">
+          街並み
+        </button>
+        <button id="btn-next" type="button" class="bg-slate-900/90 hover:bg-slate-800 text-slate-50 border border-slate-400/35 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg active:scale-95 transition">
+          次マップ
+        </button>
+        <button id="btn-restart" type="button" class="bg-slate-900/90 hover:bg-slate-800 text-slate-50 border border-slate-400/35 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg active:scale-95 transition">
+          再戦
+        </button>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-start">
+      <div class="pointer-events-auto inline-flex items-center gap-2.5 bg-slate-900/90 border border-slate-400/30 rounded-xl px-3 py-1.5 text-xs font-bold backdrop-blur-md shadow-lg tabular-nums">
+        <span id="supply-text" class="text-slate-100">補給まで: 15.0s</span>
+        <div class="w-24 h-2 bg-slate-700 rounded-full overflow-hidden">
+          <div id="supply-fill" class="h-full w-0 bg-gradient-to-r from-sky-400 to-blue-500 rounded-full transition-[width] duration-75"></div>
+        </div>
+        <span id="supply-amount" class="text-amber-300">旗へ +0</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 左下：派兵割合スライダー（10%刻み・iPhoneホームバー配慮） -->
+  <div class="fixed left-3 bottom-0 z-20 pointer-events-auto pb-[max(26px,calc(env(safe-area-inset-bottom)+12px))]">
+    <div class="bg-slate-900/90 border border-slate-400/35 rounded-2xl px-3 py-2 flex flex-col gap-1.5 backdrop-blur-md shadow-xl">
+      <div class="flex items-center gap-2">
+        <button id="btn-ratio-minus" type="button" aria-label="派兵割合を10%下げる" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-slate-100 font-black text-sm active:scale-95 transition">-</button>
+        <input id="ratio-slider" type="range" min="10" max="100" step="10" value="50" aria-label="派兵割合" class="w-24 sm:w-32" />
+        <button id="btn-ratio-plus" type="button" aria-label="派兵割合を10%上げる" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-slate-100 font-black text-sm active:scale-95 transition">+</button>
+        <span id="ratio-value" class="text-slate-50 text-xs font-extrabold w-10 text-right tabular-nums">50%</span>
+      </div>
+    </div>
   </div>
-</div>
 
-<canvas id="gameCanvas" width="800" height="520"></canvas>
-
-<div id="controls">
-  <div>
-    <span>派兵割合: </span>
-    <span id="ratio-buttons"></span>
+  <!-- 右下：インタラクティブミニマップ -->
+  <div class="fixed right-3 bottom-0 z-20 pointer-events-auto pb-[max(26px,calc(env(safe-area-inset-bottom)+12px))]">
+    <div class="bg-slate-900/90 border border-slate-400/45 rounded-xl overflow-hidden shadow-xl">
+      <canvas id="minimapCanvas" width="304" height="228"></canvas>
+    </div>
   </div>
-  <div id="guide">
-    【操作】自軍の砦から隣の砦へドラッグで派兵 / 自軍の砦をダブルクリックで旗を移動
+
+  <!-- 勝敗オーバーレイ -->
+  <div id="end-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm">
+    <div class="bg-slate-900/95 border border-slate-400/35 rounded-3xl px-9 py-7 text-center shadow-2xl max-w-[90vw]">
+      <div id="end-title" class="text-3xl font-black mb-5 tracking-wide text-sky-400">勝利！</div>
+      <button id="btn-end-rematch" type="button" class="bg-gradient-to-br from-blue-500 to-blue-700 text-white font-extrabold rounded-2xl px-7 py-3 text-base shadow-lg active:scale-95 transition cursor-pointer">
+        次マップへ
+      </button>
+    </div>
   </div>
-</div>
 
-<script>
-/**
- * ==========================================
- * 1. ゲーム設定・定数（将来拡張用）
- * ==========================================
- */
-const CONFIG = {
-  SUPPLY_INTERVAL: 15.0,   // 補給間隔（秒）
-  SOLDIER_SPEED: 90,       // 兵士の移動速度（px/秒）
-  BASE_SUPPLY_PER_FORT: 5, // 砦1つあたりの基本補給兵数
-  AI_ACTION_INTERVAL: 2.5  // CPUの思考間隔（秒）
-};
+  <!-- エラー通知バナー -->
+  <div id="error-banner" class="fixed top-28 left-1/2 -translate-x-1/2 z-50 hidden bg-rose-950/95 border border-rose-400/60 text-rose-100 text-xs font-bold px-4 py-2 rounded-xl shadow-2xl max-w-[92vw]"></div>
 
-// 勢力定義（将来的に勢力を増やす場合はここに追加）
-const FACTIONS = {
-  0: { id: 0, name: '中立', color: '#7f8c8d', isAI: false, isNeutral: true },
-  1: { id: 1, name: 'プレイヤー', color: '#3498db', isAI: false, isNeutral: false },
-  2: { id: 2, name: '敵軍A', color: '#e74c3c', isAI: true, isNeutral: false }
-  // 3: { id: 3, name: '敵軍B', color: '#2ecc71', isAI: true, isNeutral: false },
-};
+  <script>
+    (() => {
+      "use strict";
 
-/**
- * ==========================================
- * 2. データクラス定義
- * ==========================================
- */
-class Fort {
-  constructor(id, x, y, factionId, soldiers, type = 'fort') {
-    this.id = id;
-    this.x = x;
-    this.y = y;
-    this.factionId = factionId;
-    this.soldiers = soldiers;
-    this.type = type; // 将来 'castle'（城）などを追加可能
-    this.neighbors = []; // 繋がっている砦のIDリスト
-    this.radius = type === 'castle' ? 30 : 22;
-  }
+      function showError(msg) {
+        const el = document.getElementById("error-banner");
+        if (!el) return;
+        el.textContent = `描画エラー: ${msg}`;
+        el.classList.remove("hidden");
+      }
 
-  // 将来的に「城の数による戦力補正」などをここに入れられる
-  getCombatPowerMultiplier(gameState) {
-    return 1.0; 
-  }
-}
+      window.addEventListener("error", (e) => {
+        if (e && e.message) showError(e.message);
+      });
 
-class Troop {
-  constructor(fromFort, toFort, factionId, count) {
-    this.fromFort = fromFort;
-    this.toFort = toFort;
-    this.factionId = factionId;
-    this.count = count;
-    this.x = fromFort.x;
-    this.y = fromFort.y;
-    
-    const dx = toFort.x - fromFort.x;
-    const dy = toFort.y - fromFort.y;
-    const dist = Math.hypot(dx, dy);
-    this.vx = (dx / dist) * CONFIG.SOLDIER_SPEED;
-    this.vy = (dy / dist) * CONFIG.SOLDIER_SPEED;
-    this.remainingDist = dist;
-  }
-
-  update(dt) {
-    const moveDist = CONFIG.SOLDIER_SPEED * dt;
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
-    this.remainingDist -= moveDist;
-    return this.remainingDist <= 0; // 到着したらtrue
-  }
-}
-
-/**
- * ==========================================
- * 3. ゲーム状態管理
- * ==========================================
- */
-const state = {
-  forts: [],
-  troops: [],
-  flags: {}, // factionId -> fortId (各勢力の旗が立っている砦ID)
-  supplyTimer: CONFIG.SUPPLY_INTERVAL,
-  selectedRatio: 0.5, // 0.1 ~ 1.0
-  dragStartFort: null,
-  mousePos: { x: 0, y: 0 },
-  aiTimer: 0,
-  gameOver: false,
-  winner: null
-};
-
-// マップ初期化（サンプルマップ）
-function initMap() {
-  state.forts = [
-    new Fort(0, 100, 260, 1, 30), // プレイヤー初期砦
-    new Fort(1, 240, 130, 0, 15),
-    new Fort(2, 240, 390, 0, 15),
-    new Fort(3, 400, 100, 0, 20),
-    new Fort(4, 400, 260, 0, 25), // 中央の要衝
-    new Fort(5, 400, 420, 0, 20),
-    new Fort(6, 560, 130, 0, 15),
-    new Fort(7, 560, 390, 0, 15),
-    new Fort(8, 700, 260, 2, 30)  // CPU初期砦
-  ];
-
-  // 道の接続（双方向リンク）
-  const edges = [
-    [0, 1], [0, 2],
-    [1, 3], [1, 4],
-    [2, 4], [2, 5],
-    [3, 4], [3, 6],
-    [4, 5], [4, 6], [4, 7],
-    [5, 7],
-    [6, 8], [7, 8]
-  ];
-
-  edges.forEach(([a, b]) => {
-    state.forts[a].neighbors.push(b);
-    state.forts[b].neighbors.push(a);
-  });
-
-  // 初期の旗を各勢力の本拠地にセット
-  state.flags[1] = 0;
-  state.flags[2] = 8;
-}
-
-/**
- * ==========================================
- * 4. コアアクション（派兵・旗移動・補給・戦闘）
- * ==========================================
- */
-function sendTroops(fromFort, toFort, ratio) {
-  if (fromFort.factionId === 0) return; // 中立は動かない
-  if (!fromFort.neighbors.includes(toFort.id)) return; // 隣接していない
-  
-  const sendCount = Math.floor(fromFort.soldiers * ratio);
-  if (sendCount <= 0) return;
-
-  fromFort.soldiers -= sendCount;
-  state.troops.push(new Troop(fromFort, toFort, fromFort.factionId, sendCount));
-}
-
-function moveFlag(factionId, fortId) {
-  const fort = state.forts[fortId];
-  if (fort && fort.factionId === factionId) {
-    state.flags[factionId] = fortId;
-  }
-}
-
-function processSupply() {
-  Object.values(FACTIONS).forEach(faction => {
-    if (faction.isNeutral) return;
-
-    // 支配している砦の数をカウント
-    const ownedForts = state.forts.filter(f => f.factionId === faction.id);
-    if (ownedForts.length === 0) return;
-
-    const supplyAmount = ownedForts.length * CONFIG.BASE_SUPPLY_PER_FORT;
-    let flagFortId = state.flags[faction.id];
-    let targetFort = state.forts[flagFortId];
-
-    // 万が一、旗が立っていた砦を奪われていた場合は、所持している最初の砦に自動再配置
-    if (!targetFort || targetFort.factionId !== faction.id) {
-      targetFort = ownedForts[0];
-      state.flags[faction.id] = targetFort.id;
-    }
-
-    targetFort.soldiers += supplyAmount;
-  });
-}
-
-function resolveArrival(troop) {
-  const target = troop.toFort;
-  
-  // 味方の砦への増援
-  if (target.factionId === troop.factionId) {
-    target.soldiers += troop.count;
-    return;
-  }
-
-  // 敵または中立の砦への攻撃（現在は1対1の相殺）
-  const attackPower = troop.count; // 将来ここに倍率をかける
-  const defensePower = target.soldiers;
-
-  if (attackPower > defensePower) {
-    // 制圧成功
-    const oldFaction = target.factionId;
-    target.factionId = troop.factionId;
-    target.soldiers = attackPower - defensePower;
-
-    // 奪われた勢力の旗がここにあった場合、旗を消滅させる
-    if (state.flags[oldFaction] === target.id) {
-      delete state.flags[oldFaction];
-    }
-  } else {
-    // 防衛成功
-    target.soldiers = defensePower - attackPower;
-  }
-}
-
-function checkWinCondition() {
-  const activeFactions = new Set();
-  state.forts.forEach(f => {
-    if (f.factionId !== 0) activeFactions.add(f.factionId);
-  });
-  state.troops.forEach(t => {
-    if (t.factionId !== 0) activeFactions.add(t.factionId);
-  });
-
-  if (activeFactions.size === 1) {
-    state.gameOver = true;
-    const winnerId = Array.from(activeFactions)[0];
-    state.winner = FACTIONS[winnerId];
-  }
-}
-
-/**
- * ==========================================
- * 5. CPU AI ロジック（拡張しやすい独立構造）
- * ==========================================
- */
-function updateAI(dt) {
-  state.aiTimer += dt;
-  if (state.aiTimer < CONFIG.AI_ACTION_INTERVAL) return;
-  state.aiTimer = 0;
-
-  Object.values(FACTIONS).forEach(faction => {
-    if (!faction.isAI) return;
-
-    const myForts = state.forts.filter(f => f.factionId === faction.id);
-    if (myForts.length === 0) return;
-
-    // 1. 旗の移動判断：前線（敵や中立と隣接している砦）に旗を移す
-    const frontLineForts = myForts.filter(f => 
-      f.neighbors.some(nId => state.forts[nId].factionId !== faction.id)
-    );
-    if (frontLineForts.length > 0) {
-      // 一番兵士が少ない前線に補給を集める
-      frontLineForts.sort((a, b) => a.soldiers - b.soldiers);
-      moveFlag(faction.id, frontLineForts[0].id);
-    }
-
-    // 2. 派兵判断
-    myForts.forEach(fort => {
-      if (fort.soldiers < 10) return;
-
-      const neighbors = fort.neighbors.map(id => state.forts[id]);
-      const enemyNeighbors = neighbors.filter(n => n.factionId !== faction.id);
-
-      if (enemyNeighbors.length > 0) {
-        // 攻め込める敵/中立がいる場合、一番弱い相手を狙う
-        enemyNeighbors.sort((a, b) => a.soldiers - b.soldiers);
-        const target = enemyNeighbors[0];
-        if (fort.soldiers > target.soldiers + 5) {
-          sendTroops(fort, target, 0.8); // 80%で攻撃
+      // ==========================================
+      // 1. Web Audio API 効果音エンジン（BGMなし・常時ON・重低音占拠SE）
+      // ==========================================
+      class SoundFX {
+        constructor() {
+          this.ctx = null;
+          this.unlocked = false;
+          this.lastPlay = {};
         }
-      } else {
-        // 周りがすべて味方なら、前線に近い味方へ兵を送る（後方支援）
-        const target = neighbors[Math.floor(Math.random() * neighbors.length)];
-        if (fort.soldiers > 20) {
-          sendTroops(fort, target, 0.5);
+
+        unlock() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return;
+              this.ctx = new AudioCtx();
+            }
+            if (this.ctx.state === "suspended") {
+              this.ctx.resume().catch(() => {});
+            }
+            if (!this.unlocked && this.ctx) {
+              const buffer = this.ctx.createBuffer(1, 1, 22050);
+              const src = this.ctx.createBufferSource();
+              src.buffer = buffer;
+              src.connect(this.ctx.destination);
+              src.start(0);
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              gain.gain.value = 0.0001;
+              osc.connect(gain).connect(this.ctx.destination);
+              osc.start(0);
+              osc.stop(this.ctx.currentTime + 0.01);
+              this.unlocked = true;
+            }
+          } catch (_) {}
+        }
+
+        canPlay(key, minGapMs) {
+          if (!this.ctx) this.unlock();
+          if (!this.ctx) return false;
+          if (this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+          const now = performance.now();
+          if (this.lastPlay[key] && now - this.lastPlay[key] < minGapMs) return false;
+          this.lastPlay[key] = now;
+          return true;
+        }
+
+        tone(type, fStart, fEnd, dur, gainPeak, delay = 0) {
+          try {
+            const t = this.ctx.currentTime + delay;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(fStart, t);
+            if (fEnd !== null) {
+              osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), t + dur);
+            }
+            gain.gain.setValueAtTime(0.0001, t);
+            gain.gain.linearRampToValueAtTime(gainPeak, t + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+            osc.connect(gain).connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + dur + 0.02);
+          } catch (_) {}
+        }
+
+        subBassDrop(freqStart, freqEnd, dur, gainPeak, cutoffHz = 145) {
+          try {
+            const t = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(freqStart, t);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(22, freqEnd), t + dur);
+
+            filter.type = "lowpass";
+            filter.frequency.setValueAtTime(cutoffHz, t);
+            filter.frequency.exponentialRampToValueAtTime(55, t + dur);
+            filter.Q.setValueAtTime(2.6, t);
+
+            gain.gain.setValueAtTime(0.0001, t);
+            gain.gain.linearRampToValueAtTime(gainPeak, t + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + dur + 0.03);
+          } catch (_) {}
+        }
+
+        playSelect() {
+          if (!this.canPlay("select", 55)) return;
+          this.tone("triangle", 560, 840, 0.06, 0.09);
+        }
+
+        playFlag() {
+          if (!this.canPlay("flag", 90)) return;
+          this.tone("sine", 660, 990, 0.11, 0.11);
+        }
+
+        playDispatch() {
+          if (!this.canPlay("dispatch", 75)) return;
+          this.tone("sawtooth", 180, 260, 0.09, 0.09, 0);
+          this.tone("triangle", 260, 140, 0.11, 0.08, 0.06);
+        }
+
+        playClash() {
+          if (!this.canPlay("clash", 125)) return;
+          const base = 230 + Math.random() * 140;
+          this.tone("square", base, 85, 0.05, 0.045);
+        }
+
+        playCapture(isFriendly) {
+          if (!this.canPlay("capture", 150)) return;
+          this.subBassDrop(isFriendly ? 135 : 105, 34, 0.46, isFriendly ? 0.28 : 0.24, isFriendly ? 160 : 120);
+          this.tone("sine", isFriendly ? 110 : 88, 32, 0.42, 0.22, 0);
+          if (isFriendly) {
+            this.tone("triangle", 196, 293.66, 0.16, 0.07, 0.08);
+          }
+        }
+
+        playCannon() {
+          if (!this.canPlay("cannon", 180)) return;
+          this.tone("sine", 150, 38, 0.32, 0.18);
+        }
+
+        playSupply() {
+          if (!this.canPlay("supply", 250)) return;
+          [440, 554.37, 659.25].forEach((n, i) => {
+            this.tone("triangle", n, n, 0.18, 0.09, i * 0.065);
+          });
+        }
+
+        playEnd(isWin) {
+          if (!this.canPlay("end", 500)) return;
+          const notes = isWin ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [311.13, 277.18, 246.94, 196.0];
+          notes.forEach((n, i) => {
+            this.tone("triangle", n, n, 0.32, 0.13, i * 0.11);
+          });
         }
       }
-    });
-  });
-}
 
-/**
- * ==========================================
- * 6. 描画処理
- * ==========================================
- */
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+      const sfx = new SoundFX();
 
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // ==========================================
+      // 2. 定数・勢力・施設定義
+      // ==========================================
+      const WORLD_W = 3200;
+      const WORLD_H = 2400;
+      const BASE_SPEED = 78;
+      const COMBAT_INTERVAL = 0.45;
+      const BASE_DAMAGE = 6;
+      const SUPPLY_INTERVAL = 15.0;
+      const CANNON_INTERVAL = 14.0;
+      const CANNON_RATIO = 0.18;
 
-  // 1. 道の描画
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#4a505e';
-  state.forts.forEach(fort => {
-    fort.neighbors.forEach(nId => {
-      if (fort.id < nId) { // 重複描画防止
-        const target = state.forts[nId];
+      const FACTIONS = {
+        [-1]: { id: -1, color: "#94a3b8", dark: "#475569", light: "#e2e8f0" },
+        0:    { id: 0,  color: "#3b82f6", dark: "#1d4ed8", light: "#93c5fd" },
+        1:    { id: 1,  color: "#ef4444", dark: "#b91c1c", light: "#fca5a5" },
+        2:    { id: 2,  color: "#22c55e", dark: "#15803d", light: "#86efac" },
+        3:    { id: 3,  color: "#a855f7", dark: "#7e22ce", light: "#d8b4fe" }
+      };
+
+      const FACILITY_META = {
+        fort:   { radius: 30, weight: 1, label: "砦" },
+        city:   { radius: 38, weight: 3, label: "街" },
+        castle: { radius: 36, weight: 1, label: "城" },
+        stable: { radius: 32, weight: 1, label: "厩舎" },
+        cannon: { radius: 33, weight: 1, label: "大砲" },
+        port:   { radius: 33, weight: 1, label: "港" }
+      };
+
+      // ==========================================
+      // 3. BFS検証付き 非対称3マップ生成
+      // ==========================================
+      function ensureBfsConnectivity(nodes, edges, river) {
+        const nCount = nodes.length;
+        const adj = Array.from({ length: nCount }, () => []);
+        for (const [a, b] of edges) {
+          adj[a].push(b);
+          adj[b].push(a);
+        }
+
+        const visited = new Array(nCount).fill(false);
+        const queue = [0];
+        visited[0] = true;
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          for (const nb of adj[cur]) {
+            if (!visited[nb]) {
+              visited[nb] = true;
+              queue.push(nb);
+            }
+          }
+        }
+
+        for (let i = 0; i < nCount; i++) {
+          if (visited[i]) continue;
+          let best = 0;
+          let bestDist = Infinity;
+          for (let j = 0; j < nCount; j++) {
+            if (!visited[j]) continue;
+            const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+            if (d < bestDist) {
+              bestDist = d;
+              best = j;
+            }
+          }
+          edges.push([best, i]);
+          adj[best].push(i);
+          adj[i].push(best);
+
+          if (river) {
+            const mid = (river.x1 + river.x2) * 0.5;
+            const crosses = (nodes[best].x < mid && nodes[i].x > mid) || (nodes[best].x > mid && nodes[i].x < mid);
+            if (crosses) {
+              nodes[best].type = "port";
+              nodes[i].type = "port";
+            }
+          }
+
+          const q2 = [i];
+          visited[i] = true;
+          while (q2.length > 0) {
+            const cur = q2.shift();
+            for (const nb of adj[cur]) {
+              if (!visited[nb]) {
+                visited[nb] = true;
+                q2.push(nb);
+              }
+            }
+          }
+        }
+
+        if (river) {
+          const mid = (river.x1 + river.x2) * 0.5;
+          const westPorts = nodes.filter(n => n.type === "port" && n.x < mid);
+          const eastPorts = nodes.filter(n => n.type === "port" && n.x > mid);
+          for (let k = 0; k < Math.min(westPorts.length, eastPorts.length); k++) {
+            const a = westPorts[k].id;
+            const b = eastPorts[k].id;
+            const exists = edges.some(([u, v]) => (u === a && v === b) || (u === b && v === a));
+            if (!exists) edges.push([a, b]);
+          }
+        }
+
+        return edges;
+      }
+
+      function buildMaps() {
+        const rawMaps = [
+          {
+            name: "双河の要塞（中央河川）",
+            river: { x1: 1460, x2: 1740 },
+            nodes: [
+              { id: 0,  x: 320,  y: 360,  type: "city",   owner: 0,  troops: 45 },
+              { id: 1,  x: 360,  y: 2040, type: "city",   owner: 2,  troops: 45 },
+              { id: 2,  x: 760,  y: 410,  type: "fort",   owner: -1, troops: 14 },
+              { id: 3,  x: 690,  y: 890,  type: "stable", owner: -1, troops: 18 },
+              { id: 4,  x: 1120, y: 580,  type: "castle", owner: -1, troops: 24 },
+              { id: 5,  x: 1350, y: 690,  type: "port",   owner: -1, troops: 18 },
+              { id: 6,  x: 650,  y: 1360, type: "city",   owner: -1, troops: 28 },
+              { id: 7,  x: 1080, y: 1220, type: "cannon", owner: -1, troops: 20 },
+              { id: 8,  x: 1350, y: 1230, type: "port",   owner: -1, troops: 18 },
+              { id: 9,  x: 760,  y: 1890, type: "fort",   owner: -1, troops: 15 },
+              { id: 10, x: 1110, y: 1760, type: "castle", owner: -1, troops: 24 },
+              { id: 11, x: 1350, y: 1850, type: "port",   owner: -1, troops: 18 },
+
+              { id: 12, x: 2860, y: 380,  type: "city",   owner: 1,  troops: 45 },
+              { id: 13, x: 2830, y: 2020, type: "city",   owner: 3,  troops: 45 },
+              { id: 14, x: 2410, y: 440,  type: "fort",   owner: -1, troops: 14 },
+              { id: 15, x: 2490, y: 940,  type: "stable", owner: -1, troops: 18 },
+              { id: 16, x: 2080, y: 620,  type: "castle", owner: -1, troops: 24 },
+              { id: 17, x: 1850, y: 700,  type: "port",   owner: -1, troops: 18 },
+              { id: 18, x: 2530, y: 1390, type: "city",   owner: -1, troops: 28 },
+              { id: 19, x: 2120, y: 1250, type: "cannon", owner: -1, troops: 20 },
+              { id: 20, x: 1850, y: 1240, type: "port",   owner: -1, troops: 18 },
+              { id: 21, x: 2430, y: 1910, type: "fort",   owner: -1, troops: 15 },
+              { id: 22, x: 2100, y: 1790, type: "castle", owner: -1, troops: 24 },
+              { id: 23, x: 1850, y: 1860, type: "port",   owner: -1, troops: 18 }
+            ],
+            edges: [
+              [0, 2], [0, 3], [2, 4], [3, 4], [4, 5], [3, 6], [6, 7], [7, 8], [5, 8],
+              [1, 9], [6, 9], [9, 10], [7, 10], [10, 11], [8, 11],
+              [12, 14], [12, 15], [14, 16], [15, 16], [16, 17], [15, 18], [18, 19], [19, 20], [17, 20],
+              [13, 21], [18, 21], [21, 22], [19, 22], [22, 23], [20, 23],
+              [5, 17], [8, 20], [11, 23]
+            ]
+          },
+          {
+            name: "群島渡河線（港航路）",
+            river: { x1: 1490, x2: 1710 },
+            nodes: [
+              { id: 0,  x: 340,  y: 380,  type: "city",   owner: 0,  troops: 45 },
+              { id: 1,  x: 2860, y: 360,  type: "city",   owner: 1,  troops: 45 },
+              { id: 2,  x: 360,  y: 2020, type: "city",   owner: 2,  troops: 45 },
+              { id: 3,  x: 2840, y: 2040, type: "city",   owner: 3,  troops: 45 },
+              { id: 4,  x: 740,  y: 340,  type: "stable", owner: -1, troops: 16 },
+              { id: 5,  x: 680,  y: 780,  type: "port",   owner: -1, troops: 16 },
+              { id: 6,  x: 1080, y: 580,  type: "fort",   owner: -1, troops: 15 },
+              { id: 7,  x: 2440, y: 340,  type: "fort",   owner: -1, troops: 15 },
+              { id: 8,  x: 2520, y: 780,  type: "port",   owner: -1, troops: 16 },
+              { id: 9,  x: 2120, y: 560,  type: "stable", owner: -1, troops: 16 },
+              { id: 10, x: 760,  y: 2040, type: "fort",   owner: -1, troops: 15 },
+              { id: 11, x: 680,  y: 1600, type: "port",   owner: -1, troops: 16 },
+              { id: 12, x: 1080, y: 1820, type: "stable", owner: -1, troops: 16 },
+              { id: 13, x: 2440, y: 2040, type: "stable", owner: -1, troops: 16 },
+              { id: 14, x: 2520, y: 1600, type: "port",   owner: -1, troops: 16 },
+              { id: 15, x: 2120, y: 1820, type: "fort",   owner: -1, troops: 15 },
+              { id: 16, x: 1340, y: 620,  type: "port",   owner: -1, troops: 18 },
+              { id: 17, x: 1860, y: 640,  type: "port",   owner: -1, troops: 18 },
+              { id: 18, x: 1340, y: 1760, type: "port",   owner: -1, troops: 18 },
+              { id: 19, x: 1860, y: 1740, type: "port",   owner: -1, troops: 18 },
+              { id: 20, x: 1040, y: 1220, type: "castle", owner: -1, troops: 26 },
+              { id: 21, x: 2160, y: 1240, type: "cannon", owner: -1, troops: 24 }
+            ],
+            edges: [
+              [0, 4], [0, 5], [4, 6], [5, 6], [6, 16], [5, 20], [20, 18],
+              [1, 7], [1, 8], [7, 9], [8, 9], [9, 17], [8, 21], [21, 19],
+              [2, 10], [2, 11], [10, 12], [11, 12], [12, 18], [11, 20],
+              [3, 13], [3, 14], [13, 15], [14, 15], [15, 19], [14, 21],
+              [16, 17], [18, 19]
+            ]
+          },
+          {
+            name: "砲台尾根の包囲戦",
+            river: null,
+            nodes: [
+              { id: 0,  x: 340,  y: 360,  type: "city",   owner: 0,  troops: 45 },
+              { id: 1,  x: 2840, y: 420,  type: "city",   owner: 1,  troops: 45 },
+              { id: 2,  x: 380,  y: 2040, type: "city",   owner: 2,  troops: 45 },
+              { id: 3,  x: 2820, y: 1980, type: "city",   owner: 3,  troops: 45 },
+              { id: 4,  x: 740,  y: 300,  type: "fort",   owner: -1, troops: 14 },
+              { id: 5,  x: 630,  y: 760,  type: "stable", owner: -1, troops: 18 },
+              { id: 6,  x: 1130, y: 510,  type: "castle", owner: -1, troops: 24 },
+              { id: 7,  x: 1170, y: 930,  type: "fort",   owner: -1, troops: 16 },
+              { id: 8,  x: 2370, y: 340,  type: "stable", owner: -1, troops: 18 },
+              { id: 9,  x: 2530, y: 820,  type: "fort",   owner: -1, troops: 15 },
+              { id: 10, x: 1970, y: 560,  type: "castle", owner: -1, troops: 24 },
+              { id: 11, x: 2030, y: 970,  type: "fort",   owner: -1, troops: 16 },
+              { id: 12, x: 420,  y: 1480, type: "cannon", owner: -1, troops: 20 },
+              { id: 13, x: 860,  y: 1880, type: "stable", owner: -1, troops: 18 },
+              { id: 14, x: 1040, y: 1440, type: "castle", owner: -1, troops: 24 },
+              { id: 15, x: 1360, y: 1980, type: "fort",   owner: -1, troops: 16 },
+              { id: 16, x: 2760, y: 1420, type: "cannon", owner: -1, troops: 20 },
+              { id: 17, x: 2340, y: 1920, type: "fort",   owner: -1, troops: 15 },
+              { id: 18, x: 2140, y: 1480, type: "castle", owner: -1, troops: 24 },
+              { id: 19, x: 1840, y: 1860, type: "stable", owner: -1, troops: 18 },
+              { id: 20, x: 1580, y: 740,  type: "cannon", owner: -1, troops: 22 },
+              { id: 21, x: 1600, y: 1210, type: "city",   owner: -1, troops: 36 },
+              { id: 22, x: 1590, y: 1640, type: "cannon", owner: -1, troops: 22 }
+            ],
+            edges: [
+              [0, 4], [0, 5], [4, 6], [5, 6], [5, 7], [6, 7],
+              [1, 8], [1, 9], [8, 10], [9, 10], [9, 11], [10, 11],
+              [2, 12], [2, 13], [12, 14], [13, 14], [13, 15], [14, 15],
+              [3, 16], [3, 17], [16, 18], [17, 18], [17, 19], [18, 19],
+              [6, 20], [10, 20], [7, 21], [11, 21], [14, 21], [18, 21],
+              [20, 21], [21, 22], [15, 22], [19, 22], [5, 12], [9, 16]
+            ]
+          }
+        ];
+
+        return rawMaps.map(m => {
+          const nodes = m.nodes.map(n => ({ ...n }));
+          const edges = ensureBfsConnectivity(nodes, m.edges.map(([a, b]) => [a, b]), m.river);
+          return { name: m.name, river: m.river, nodes, edges };
+        });
+      }
+
+      const MAPS = buildMaps();
+
+      // ==========================================
+      // 4. ゲーム状態＆防御的キャンバスサイズ管理
+      // ==========================================
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+      const miniCanvas = document.getElementById("minimapCanvas");
+      const miniCtx = miniCanvas.getContext("2d");
+
+      const state = {
+        viewW: Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1024),
+        viewH: Math.max(240, window.innerHeight || document.documentElement.clientHeight || 768),
+        mapIndex: 0,
+        visualMode: "silhouette",
+        sendRatio: 0.5,
+        camera: { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 0.55 },
+        nodes: [],
+        edges: [],
+        river: null,
+        squads: [],
+        shells: [],
+        particles: [],
+        shockwaves: [],
+        floatingTexts: [],
+        rallyNodeId: { 0: null, 1: null, 2: null, 3: null },
+        rallyPos: { 0: null, 1: null, 2: null, 3: null },
+        selectedNodeIds: new Set(),
+        isDraggingDispatch: false,
+        dragStartNodeId: null,
+        dragMoved: false,
+        dragWorldPos: null,
+        hoveredNodeId: null,
+        isPanning: false,
+        panLast: null,
+        spaceDown: false,
+        pinchLastDist: null,
+        pinchLastMid: null,
+        supplyTimer: SUPPLY_INTERVAL,
+        combatTimer: 0,
+        aiTimer: 0,
+        matchEnded: false
+      };
+
+      function resizeCanvas() {
+        const w = Math.max(320, window.innerWidth || document.documentElement.clientWidth || canvas.clientWidth || 1024);
+        const h = Math.max(240, window.innerHeight || document.documentElement.clientHeight || canvas.clientHeight || 768);
+        state.viewW = w;
+        state.viewH = h;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(document.body);
+      }
+      resizeCanvas();
+
+      function fitCamera() {
+        const fitZoom = Math.min(state.viewW / (WORLD_W * 0.94), state.viewH / (WORLD_H * 0.94));
+        state.camera.zoom = Math.max(0.4, Math.min(2.2, fitZoom));
+        state.camera.x = WORLD_W / 2;
+        state.camera.y = WORLD_H / 2;
+      }
+
+      function loadMap(index) {
+        state.mapIndex = ((index % MAPS.length) + MAPS.length) % MAPS.length;
+        const def = MAPS[state.mapIndex];
+        document.getElementById("map-name").textContent = def.name;
+        state.river = def.river ? { ...def.river } : null;
+
+        state.nodes = def.nodes.map(n => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          type: n.type,
+          owner: n.owner,
+          troops: Math.max(1, n.troops),
+          cannonTimer: CANNON_INTERVAL * (0.65 + Math.random() * 0.35),
+          attackers: new Map(),
+          neighbors: []
+        }));
+
+        state.edges = def.edges.map(([a, b]) => [a, b]);
+        for (const [a, b] of state.edges) {
+          if (state.nodes[a] && state.nodes[b]) {
+            state.nodes[a].neighbors.push(b);
+            state.nodes[b].neighbors.push(a);
+          }
+        }
+
+        state.rallyNodeId = { 0: null, 1: null, 2: null, 3: null };
+        state.rallyPos = { 0: null, 1: null, 2: null, 3: null };
+        for (const n of state.nodes) {
+          if (n.owner >= 0 && state.rallyNodeId[n.owner] === null) {
+            state.rallyNodeId[n.owner] = n.id;
+            state.rallyPos[n.owner] = { x: n.x, y: n.y };
+          }
+        }
+
+        state.squads = [];
+        state.shells = [];
+        state.particles = [];
+        state.shockwaves = [];
+        state.floatingTexts = [];
+        state.selectedNodeIds.clear();
+        state.isDraggingDispatch = false;
+        state.dragStartNodeId = null;
+        state.dragMoved = false;
+        state.dragWorldPos = null;
+        state.hoveredNodeId = null;
+        state.supplyTimer = SUPPLY_INTERVAL;
+        state.combatTimer = 0;
+        state.aiTimer = 0;
+        state.matchEnded = false;
+
+        const overlay = document.getElementById("end-overlay");
+        overlay.classList.remove("flex");
+        overlay.classList.add("hidden");
+
+        resizeCanvas();
+        fitCamera();
+        updateFactionHUD();
+        updateSupplyHUD();
+      }
+
+      // ==========================================
+      // 5. 座標・カメラ・バフ計算
+      // ==========================================
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - state.viewW / 2) / state.camera.zoom + state.camera.x,
+          y: (sy - state.viewH / 2) / state.camera.zoom + state.camera.y
+        };
+      }
+
+      function clampCamera() {
+        state.camera.zoom = Math.max(0.4, Math.min(2.2, state.camera.zoom));
+        const margin = 240;
+        state.camera.x = Math.max(-margin, Math.min(WORLD_W + margin, state.camera.x));
+        state.camera.y = Math.max(-margin, Math.min(WORLD_H + margin, state.camera.y));
+      }
+
+      function zoomAtScreenPoint(sx, sy, newZoom) {
+        const before = screenToWorld(sx, sy);
+        state.camera.zoom = Math.max(0.4, Math.min(2.2, newZoom));
+        const after = screenToWorld(sx, sy);
+        state.camera.x += before.x - after.x;
+        state.camera.y += before.y - after.y;
+        clampCamera();
+      }
+
+      function findNodeAtWorld(wx, wy, extraRadius = 18) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const n of state.nodes) {
+          const d = Math.hypot(wx - n.x, wy - n.y);
+          if (d <= FACILITY_META[n.type].radius + extraRadius && d < bestDist) {
+            bestDist = d;
+            best = n;
+          }
+        }
+        return best;
+      }
+
+      function countOwnedType(fid, type) {
+        let c = 0;
+        for (const n of state.nodes) {
+          if (n.owner === fid && n.type === type) c++;
+        }
+        return c;
+      }
+
+      function getCombatMultiplier(fid) {
+        if (fid < 0) return 1.0;
+        return Math.pow(1.15, countOwnedType(fid, "castle"));
+      }
+
+      function getSpeedMultiplier(fid) {
+        if (fid < 0) return 1.0;
+        return Math.min(2.5, 1 + 0.25 * countOwnedType(fid, "stable"));
+      }
+
+      function isSeaLane(a, b) {
+        if (!state.river) return false;
+        const mid = (state.river.x1 + state.river.x2) * 0.5;
+        return (a.x < mid && b.x > mid) || (a.x > mid && b.x < mid);
+      }
+
+      function computeSupplyAmount(fid) {
+        let weight = 0;
+        for (const n of state.nodes) {
+          if (n.owner === fid) {
+            weight += (n.type === "city" ? FACILITY_META.city.weight : FACILITY_META.fort.weight);
+          }
+        }
+        return weight > 0 ? Math.max(2, Math.round(weight * 2.2)) : 0;
+      }
+
+      function spawnSquad(fid, fromNode, toNode, count) {
+        if (!fromNode || !toNode || count <= 0) return;
+        state.squads.push({
+          owner: fid,
+          count,
+          fromId: fromNode.id,
+          toId: toNode.id,
+          x: fromNode.x,
+          y: fromNode.y,
+          targetX: toNode.x,
+          targetY: toNode.y,
+          speed: BASE_SPEED * getSpeedMultiplier(fid),
+          isNaval: isSeaLane(fromNode, toNode)
+        });
+      }
+
+      function getRallyTargetNode(fid) {
+        const owned = state.nodes.filter(n => n.owner === fid);
+        if (owned.length === 0) return null;
+
+        const rallyId = state.rallyNodeId[fid];
+        if (rallyId !== null && state.nodes[rallyId] && state.nodes[rallyId].owner === fid) {
+          return state.nodes[rallyId];
+        }
+
+        const refPos = state.rallyPos[fid];
+        if (refPos) {
+          let closest = owned[0];
+          let bestDist = Math.hypot(closest.x - refPos.x, closest.y - refPos.y);
+          for (const n of owned) {
+            const d = Math.hypot(n.x - refPos.x, n.y - refPos.y);
+            if (d < bestDist) {
+              bestDist = d;
+              closest = n;
+            }
+          }
+          return closest;
+        }
+
+        const frontline = owned.find(n => n.neighbors.some(nid => state.nodes[nid].owner !== fid));
+        return frontline || owned[0];
+      }
+
+      function dispatchTroops(fromNode, toNode, ratio) {
+        if (!fromNode || !toNode || fromNode.id === toNode.id || fromNode.owner < 0) return false;
+        if (!fromNode.neighbors.includes(toNode.id)) return false;
+        const avail = Math.floor(fromNode.troops);
+        if (avail <= 1) return false;
+        let sendCount = Math.floor(avail * ratio);
+        if (sendCount < 1) sendCount = 1;
+        if (sendCount >= avail) sendCount = avail - 1;
+        if (sendCount <= 0) return false;
+
+        fromNode.troops -= sendCount;
+        spawnSquad(fromNode.owner, fromNode, toNode, sendCount);
+        if (fromNode.owner === 0) sfx.playDispatch();
+        return true;
+      }
+
+      // ==========================================
+      // 6. 15秒ごとの旗への自動補給（旗の場所のみ・他拠点は一切変化なし）
+      // ==========================================
+      function triggerSupplyWave() {
+        let playerSupplied = false;
+        for (const fid of [0, 1, 2, 3]) {
+          const owned = state.nodes.filter(n => n.owner === fid);
+          if (owned.length === 0) {
+            state.rallyNodeId[fid] = null;
+            continue;
+          }
+
+          const targetNode = getRallyTargetNode(fid);
+          if (!targetNode) continue;
+          state.rallyNodeId[fid] = targetNode.id;
+          state.rallyPos[fid] = { x: targetNode.x, y: targetNode.y };
+
+          const total = computeSupplyAmount(fid);
+          if (total <= 0) continue;
+
+          targetNode.troops += total;
+
+          const f = FACTIONS[fid];
+          const r = FACILITY_META[targetNode.type].radius;
+          state.shockwaves.push({
+            x: targetNode.x, y: targetNode.y,
+            radius: r * 0.7, maxRadius: r * 2.8,
+            life: 0.65, maxLife: 0.65,
+            color: f.color, light: f.light
+          });
+          state.floatingTexts.push({
+            x: targetNode.x,
+            y: targetNode.y - r - 14,
+            text: `+${total}`,
+            color: fid === 0 ? "#fde047" : f.light,
+            life: 1.35,
+            maxLife: 1.35
+          });
+          if (fid === 0) playerSupplied = true;
+        }
+        updateFactionHUD();
+        if (playerSupplied) sfx.playSupply();
+      }
+
+      // ==========================================
+      // 7. 多勢力同時交戦（比例1対1相殺・乱数なし・中立0人残留ゼロ）
+      // ==========================================
+      function spawnSparks(x, y, color, count = 8) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 45 + Math.random() * 135;
+          const life = 0.25 + Math.random() * 0.3;
+          state.particles.push({
+            x, y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 2.2 + Math.random() * 2.8,
+            color,
+            life,
+            maxLife: life
+          });
+        }
+      }
+
+      function spawnCaptureFlash(node, fid) {
+        const f = FACTIONS[fid] || FACTIONS[-1];
+        const r = FACILITY_META[node.type].radius;
+        state.shockwaves.push({
+          x: node.x, y: node.y,
+          radius: r * 0.85, maxRadius: r * 3.5,
+          life: 0.55, maxLife: 0.55,
+          color: f.color, light: f.light
+        });
+        spawnSparks(node.x, node.y, f.light, 16);
+      }
+
+      function resolveNodeCombat(node) {
+        for (const [fid, cnt] of node.attackers.entries()) {
+          if (cnt <= 0 || fid === node.owner) {
+            if (fid === node.owner && cnt > 0) node.troops += cnt;
+            node.attackers.delete(fid);
+          }
+        }
+        if (node.attackers.size === 0) return;
+
+        const attackerIds = Array.from(node.attackers.keys());
+        const defMult = getCombatMultiplier(node.owner);
+        const dealtMap = new Map();
+        for (const atkId of attackerIds) {
+          const cnt = Math.max(0, node.attackers.get(atkId) || 0);
+          dealtMap.set(atkId, cnt * getCombatMultiplier(atkId));
+        }
+
+        // 1ティックあたりの反復上限を設けて「1ずつ相殺」を段階的に進める
+        const MAX_ITERATIONS_PER_TICK = 4;
+        const STEP_UNIT = 1;
+        let anyClash = false;
+
+        for (let iter = 0; iter < MAX_ITERATIONS_PER_TICK; iter++) {
+          const activeIds = attackerIds.filter(id => (node.attackers.get(id) || 0) > 0.0001);
+          if (activeIds.length === 0 || node.troops <= 0.0001) break;
+
+          // 攻撃側が防衛側を1ステップ分相殺（城倍率 1.15^n を反映、送った/残った兵力以上は削らない）
+          let totalAtkPower = 0;
+          for (const atkId of activeIds) {
+            totalAtkPower += (node.attackers.get(atkId) || 0) * getCombatMultiplier(atkId);
+          }
+          if (totalAtkPower <= 0) break;
+
+          const defStepLoss = Math.min(node.troops, (STEP_UNIT * (totalAtkPower / Math.max(1, activeIds.length * 10))) / defMult);
+          const actualDefLoss = Math.min(node.troops, Math.max(0.25, Math.min(STEP_UNIT, defStepLoss)));
+          if (actualDefLoss > 0) {
+            node.troops = Math.max(0, node.troops - actualDefLoss);
+            anyClash = true;
+          }
+
+          // 防衛側が各攻撃側を1ステップ分相殺（城倍率 1.15^n を反映、送った/残った兵力以上は削らない）
+          if (node.troops > 0.0001) {
+            const defPower = node.troops * defMult;
+            const shareFactor = Math.min(1, defPower / totalAtkPower);
+            for (const atkId of activeIds) {
+              const cur = node.attackers.get(atkId) || 0;
+              if (cur <= 0.0001) continue;
+              const atkMult = getCombatMultiplier(atkId);
+              const atkLoss = Math.min(cur, Math.max(0.25, Math.min(STEP_UNIT, (STEP_UNIT * defMult * shareFactor) / atkMult)));
+              const next = Math.max(0, cur - atkLoss);
+              if (next <= 0.0001) node.attackers.delete(atkId);
+              else node.attackers.set(atkId, next);
+              if (atkLoss > 0) anyClash = true;
+            }
+          }
+        }
+
+        if (anyClash) {
+          spawnSparks(
+            node.x + (Math.random() - 0.5) * 24,
+            node.y + (Math.random() - 0.5) * 24,
+            FACTIONS[node.owner].light,
+            5
+          );
+          sfx.playClash();
+        }
+
+        if (node.troops <= 0.0001) {
+          node.troops = 0;
+          let winnerId = null;
+          let bestScore = -1;
+          for (const atkId of attackerIds) {
+            const rem = node.attackers.get(atkId) || 0;
+            const dealt = dealtMap.get(atkId) || 0;
+            const score = rem * 1000 + dealt;
+            if (score > bestScore) {
+              bestScore = score;
+              winnerId = atkId;
+            }
+          }
+          if (winnerId !== null) {
+            const surviving = node.attackers.get(winnerId) || 0;
+            node.attackers.delete(winnerId);
+            node.owner = winnerId;
+            node.troops = Math.max(1, Math.floor(surviving));
+            spawnCaptureFlash(node, winnerId);
+            sfx.playCapture(winnerId === 0);
+          }
+        }
+      }
+
+      // ==========================================
+      // 8. 大砲砲撃＆CPU AI
+      // ==========================================
+      function fireCannon(cannonNode) {
+        if (cannonNode.owner < 0) return;
+        let best = null;
+        let maxTroops = -1;
+        for (const n of state.nodes) {
+          if (n.owner === cannonNode.owner || n.owner < 0 || n.troops < 4) continue;
+          if (n.troops > maxTroops) {
+            maxTroops = n.troops;
+            best = n;
+          }
+        }
+        if (!best) return;
+        const dist = Math.hypot(best.x - cannonNode.x, best.y - cannonNode.y);
+        state.shells.push({
+          owner: cannonNode.owner,
+          startX: cannonNode.x,
+          startY: cannonNode.y,
+          targetId: best.id,
+          targetX: best.x,
+          targetY: best.y,
+          elapsed: 0,
+          duration: Math.max(0.8, Math.min(1.7, dist / 920)),
+          arcHeight: Math.min(250, 85 + dist * 0.11)
+        });
+        sfx.playCannon();
+      }
+
+      function updateAI() {
+        for (const fid of [1, 2, 3]) {
+          const owned = state.nodes.filter(n => n.owner === fid);
+          if (owned.length === 0) continue;
+
+          const frontline = owned.filter(n => n.neighbors.some(nid => state.nodes[nid].owner !== fid));
+          if (frontline.length > 0) {
+            frontline.sort((a, b) => a.troops - b.troops);
+            state.rallyNodeId[fid] = frontline[0].id;
+            state.rallyPos[fid] = { x: frontline[0].x, y: frontline[0].y };
+          } else {
+            state.rallyNodeId[fid] = owned[0].id;
+            state.rallyPos[fid] = { x: owned[0].x, y: owned[0].y };
+          }
+
+          owned.sort(() => Math.random() - 0.5);
+          let actions = 0;
+          for (const node of owned) {
+            if (actions >= 3) break;
+            if (node.troops < 10) continue;
+
+            let bestNb = null;
+            let bestScore = -Infinity;
+            for (const nid of node.neighbors) {
+              const nb = state.nodes[nid];
+              let score = 0;
+              if (nb.owner === fid) {
+                const nbEnemy = nb.neighbors.some(x => state.nodes[x].owner !== fid);
+                const myEnemy = node.neighbors.some(x => state.nodes[x].owner !== fid);
+                if (!myEnemy && nbEnemy && node.troops > 18) score = 22 + (30 - Math.min(30, nb.troops));
+                else if (nb.attackers.size > 0 && node.troops > 14) score = 45;
+              } else if (nb.owner === -1) {
+                const bonus = nb.type === "city" ? 28 : nb.type === "castle" ? 22 : nb.type === "port" ? 20 : 12;
+                if (node.troops > nb.troops + 4) score = 35 + bonus - nb.troops * 0.6;
+              } else {
+                const contested = nb.attackers.size > 0 ? 24 : 0;
+                const bonus = nb.type === "city" ? 18 : nb.type === "castle" ? 14 : 6;
+                if (node.troops > nb.troops * 0.9 + 5 || contested > 0) score = 30 + contested + bonus - nb.troops * 0.45;
+              }
+              if (score > bestScore) {
+                bestScore = score;
+                bestNb = nb;
+              }
+            }
+            if (bestNb && bestScore > 15 && dispatchTroops(node, bestNb, node.troops > 35 ? 0.75 : 0.5)) {
+              actions++;
+            }
+          }
+        }
+      }
+
+      // ==========================================
+      // 9. 更新＆HUD
+      // ==========================================
+      function update(dt) {
+        if (state.matchEnded) return;
+
+        state.supplyTimer -= dt;
+        if (state.supplyTimer <= 0) {
+          state.supplyTimer += SUPPLY_INTERVAL;
+          triggerSupplyWave();
+        }
+        updateSupplyHUD();
+
+        for (const node of state.nodes) {
+          if (node.type === "cannon" && node.owner >= 0) {
+            node.cannonTimer -= dt;
+            if (node.cannonTimer <= 0) {
+              node.cannonTimer = CANNON_INTERVAL;
+              fireCannon(node);
+            }
+          }
+        }
+
+        for (let i = state.squads.length - 1; i >= 0; i--) {
+          const sq = state.squads[i];
+          const target = state.nodes[sq.toId];
+          if (!target) { state.squads.splice(i, 1); continue; }
+          sq.targetX = target.x;
+          sq.targetY = target.y;
+          const dx = sq.targetX - sq.x;
+          const dy = sq.targetY - sq.y;
+          const dist = Math.hypot(dx, dy);
+          const step = sq.speed * dt;
+          if (dist <= step + FACILITY_META[target.type].radius * 0.45) {
+            if (target.owner === sq.owner) target.troops += sq.count;
+            else target.attackers.set(sq.owner, (target.attackers.get(sq.owner) || 0) + sq.count);
+            state.squads.splice(i, 1);
+          } else {
+            sq.x += (dx / dist) * step;
+            sq.y += (dy / dist) * step;
+          }
+        }
+
+        for (let i = state.shells.length - 1; i >= 0; i--) {
+          const sh = state.shells[i];
+          sh.elapsed += dt;
+          if (sh.elapsed >= sh.duration) {
+            const target = state.nodes[sh.targetId];
+            if (target && target.owner !== sh.owner && target.troops > 1) {
+              target.troops = Math.max(1, target.troops - Math.max(1, Math.floor(target.troops * CANNON_RATIO)));
+            }
+            spawnSparks(sh.targetX, sh.targetY, "#fb923c", 18);
+            state.shockwaves.push({
+              x: sh.targetX, y: sh.targetY, radius: 10, maxRadius: 74,
+              life: 0.4, maxLife: 0.4, color: "#f97316", light: "#fed7aa"
+            });
+            state.shells.splice(i, 1);
+          }
+        }
+
+        state.combatTimer += dt;
+        if (state.combatTimer >= COMBAT_INTERVAL) {
+          state.combatTimer -= COMBAT_INTERVAL;
+          for (const node of state.nodes) {
+            if (node.attackers.size > 0) resolveNodeCombat(node);
+          }
+          updateFactionHUD();
+          checkMatchEnd();
+        }
+
+        state.aiTimer += dt;
+        if (state.aiTimer >= 1.65) {
+          state.aiTimer -= 1.65;
+          updateAI();
+        }
+
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.x += p.vx * dt; p.y += p.vy * dt;
+          p.vx *= 0.93; p.vy *= 0.93;
+          p.life -= dt;
+          if (p.life <= 0) state.particles.splice(i, 1);
+        }
+        for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+          state.shockwaves[i].life -= dt;
+          if (state.shockwaves[i].life <= 0) state.shockwaves.splice(i, 1);
+        }
+        for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+          const ft = state.floatingTexts[i];
+          ft.y -= 28 * dt; ft.life -= dt;
+          if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+        }
+      }
+
+      function checkMatchEnd() {
+        if (state.matchEnded) return;
+        const alive = new Set();
+        for (const n of state.nodes) {
+          if (n.owner >= 0) alive.add(n.owner);
+          for (const [aid, cnt] of n.attackers.entries()) {
+            if (aid >= 0 && cnt > 0) alive.add(aid);
+          }
+        }
+        for (const sq of state.squads) {
+          if (sq.owner >= 0 && sq.count > 0) alive.add(sq.owner);
+        }
+
+        const overlay = document.getElementById("end-overlay");
+        const title = document.getElementById("end-title");
+        if (!alive.has(0)) {
+          state.matchEnded = true;
+          title.textContent = "敗北…";
+          title.className = "text-3xl font-black mb-5 tracking-wide text-rose-400";
+          overlay.classList.remove("hidden");
+          overlay.classList.add("flex");
+          sfx.playEnd(false);
+        } else if (alive.size === 1 && alive.has(0)) {
+          state.matchEnded = true;
+          title.textContent = "勝利！";
+          title.className = "text-3xl font-black mb-5 tracking-wide text-sky-400";
+          overlay.classList.remove("hidden");
+          overlay.classList.add("flex");
+          sfx.playEnd(true);
+        }
+      }
+
+      function updateFactionHUD() {
+        const totals = { 0: 0, 1: 0, 2: 0, 3: 0 };
+        for (const n of state.nodes) {
+          if (n.owner >= 0) totals[n.owner] += Math.floor(n.troops);
+          for (const [aid, cnt] of n.attackers.entries()) {
+            if (aid >= 0) totals[aid] += Math.floor(cnt);
+          }
+        }
+        for (const sq of state.squads) {
+          if (sq.owner >= 0) totals[sq.owner] += Math.floor(sq.count);
+        }
+        document.getElementById("faction-stats").innerHTML = [0, 1, 2, 3].map(fid =>
+          `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${FACTIONS[fid].color}"></span>${totals[fid]}</span>`
+        ).join("");
+
+        const castles = countOwnedType(0, "castle");
+        const stables = countOwnedType(0, "stable");
+        const combatMult = getCombatMultiplier(0);
+        const speedMult = getSpeedMultiplier(0);
+        document.getElementById("castle-stat").textContent = `城${castles} (${combatMult.toFixed(2)}x)`;
+        document.getElementById("stable-stat").textContent = `厩舎${stables} (${speedMult.toFixed(2)}x速)`;
+      }
+
+      function updateSupplyHUD() {
+        const rem = Math.max(0, state.supplyTimer);
+        const pct = Math.min(100, Math.max(0, ((SUPPLY_INTERVAL - rem) / SUPPLY_INTERVAL) * 100));
+        document.getElementById("supply-text").textContent = `補給まで: ${rem.toFixed(1)}s`;
+        document.getElementById("supply-fill").style.width = `${pct}%`;
+        document.getElementById("supply-amount").textContent = `旗へ +${computeSupplyAmount(0)}`;
+      }
+
+      // ==========================================
+      // 10. 描画＆ミニマップ
+      // ==========================================
+      function draw() {
+        const vw = state.viewW;
+        const vh = state.viewH;
+        const isSil = state.visualMode === "silhouette";
+
+        ctx.fillStyle = isSil ? "#111b27" : "#090d16";
+        ctx.fillRect(0, 0, vw, vh);
+
+        ctx.save();
+        ctx.translate(vw / 2, vh / 2);
+        ctx.scale(state.camera.zoom, state.camera.zoom);
+        ctx.translate(-state.camera.x, -state.camera.y);
+
+        ctx.fillStyle = isSil ? "#162332" : "#0f172a";
+        ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+        ctx.strokeStyle = isSil ? "rgba(148,163,184,0.08)" : "rgba(148,163,184,0.04)";
+        ctx.lineWidth = 2;
+        for (let gx = 0; gx <= WORLD_W; gx += 200) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, WORLD_H); ctx.stroke();
+        }
+        for (let gy = 0; gy <= WORLD_H; gy += 200) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(WORLD_W, gy); ctx.stroke();
+        }
+
+        if (state.river) {
+          const { x1, x2 } = state.river;
+          const grad = ctx.createLinearGradient(x1, 0, x2, 0);
+          grad.addColorStop(0, "#0c4a6e");
+          grad.addColorStop(0.5, "#0284c7");
+          grad.addColorStop(1, "#0c4a6e");
+          ctx.fillStyle = grad;
+          ctx.fillRect(x1, 0, x2 - x1, WORLD_H);
+        }
+
+        ctx.strokeStyle = "rgba(148,163,184,0.28)";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+
+        for (const [a, b] of state.edges) {
+          const na = state.nodes[a], nb = state.nodes[b];
+          if (!na || !nb) continue;
+          const sea = isSeaLane(na, nb);
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(na.x, na.y);
+          ctx.lineTo(nb.x, nb.y);
+          if (sea) {
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 5;
+            ctx.setLineDash([16, 12]);
+          } else {
+            ctx.strokeStyle = isSil ? "rgba(203,213,225,0.28)" : "rgba(148,163,184,0.2)";
+            ctx.lineWidth = isSil ? 6 : 4;
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (state.isDraggingDispatch && state.selectedNodeIds.size > 0 && state.dragWorldPos) {
+          const hovered = state.hoveredNodeId !== null ? state.nodes[state.hoveredNodeId] : null;
+          for (const sid of state.selectedNodeIds) {
+            const src = state.nodes[sid];
+            if (!src || src.owner !== 0) continue;
+            const valid = hovered && src.neighbors.includes(hovered.id);
+            const ex = valid ? hovered.x : state.dragWorldPos.x;
+            const ey = valid ? hovered.y : state.dragWorldPos.y;
+            ctx.save();
+            ctx.beginPath(); ctx.moveTo(src.x, src.y); ctx.lineTo(ex, ey);
+            ctx.strokeStyle = valid ? "#38bdf8" : "rgba(248,250,252,0.45)";
+            ctx.lineWidth = 6.5; ctx.lineCap = "round"; ctx.stroke();
+            const ang = Math.atan2(ey - src.y, ex - src.x);
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ex - Math.cos(ang - 0.45) * 20, ey - Math.sin(ang - 0.45) * 20);
+            ctx.lineTo(ex - Math.cos(ang + 0.45) * 20, ey - Math.sin(ang + 0.45) * 20);
+            ctx.closePath();
+            ctx.fillStyle = valid ? "#38bdf8" : "rgba(248,250,252,0.45)";
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        for (const sw of state.shockwaves) {
+          const p = 1 - sw.life / sw.maxLife;
+          const r = sw.radius + (sw.maxRadius - sw.radius) * p;
+          ctx.save();
+          ctx.beginPath(); ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+          ctx.strokeStyle = sw.light;
+          ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
+          ctx.lineWidth = 6 * (1 - p) + 2;
+          ctx.stroke();
+          ctx.fillStyle = sw.color;
+          ctx.globalAlpha = Math.max(0, (sw.life / sw.maxLife) * 0.24);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        for (const node of state.nodes) drawFacility(node, isSil);
+        drawRallyFlags();
+
+        for (const sq of state.squads) {
+          const fac = FACTIONS[sq.owner] || FACTIONS[-1];
+          ctx.save();
+          ctx.translate(sq.x, sq.y);
+          ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2);
+          ctx.fillStyle = fac.color; ctx.fill();
+          ctx.strokeStyle = sq.isNaval ? "#7dd3fc" : "#ffffff";
+          ctx.lineWidth = 2.2; ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "800 11px sans-serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(Math.floor(sq.count), 0, 0);
+          ctx.restore();
+        }
+
+        for (const sh of state.shells) {
+          const t = Math.min(1, sh.elapsed / sh.duration);
+          const x = sh.startX + (sh.targetX - sh.startX) * t;
+          const y = sh.startY + (sh.targetY - sh.startY) * t - Math.sin(t * Math.PI) * sh.arcHeight;
+          ctx.save();
+          ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2);
+          ctx.fillStyle = "#fb923c"; ctx.fill();
+          ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 2.5; ctx.stroke();
+          ctx.restore();
+        }
+
+        for (const p of state.particles) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        for (const ft of state.floatingTexts) {
+          const alpha = Math.max(0, ft.life / ft.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = "900 22px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "rgba(15,23,42,0.92)";
+          ctx.strokeText(ft.text, ft.x, ft.y);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
+        }
+
+        ctx.restore();
+        drawMinimap();
+      }
+
+      function drawRallyFlags() {
+        const wave = Math.sin(performance.now() * 0.007) * 3;
+        for (const fid of [0, 1, 2, 3]) {
+          const nid = state.rallyNodeId[fid];
+          if (nid === null) continue;
+          const n = state.nodes[nid];
+          if (!n || n.owner !== fid) continue;
+          const r = FACILITY_META[n.type].radius;
+          const fx = n.x + r * 0.72, fy = n.y - r * 0.55;
+          ctx.save();
+          ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 3; ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(fx, fy + 16); ctx.lineTo(fx, fy - 24); ctx.stroke();
+          ctx.fillStyle = fid === 0 ? "#fde047" : FACTIONS[fid].light;
+          ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - 24);
+          ctx.quadraticCurveTo(fx + 12, fy - 21 + wave, fx + 24, fy - 15);
+          ctx.quadraticCurveTo(fx + 12, fy - 9 + wave, fx, fy - 7);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function drawFacility(node, isSil) {
+        const meta = FACILITY_META[node.type] || FACILITY_META.fort;
+        const r = meta.radius;
+        const fac = FACTIONS[node.owner] || FACTIONS[-1];
+        const isSel = state.selectedNodeIds.has(node.id);
+        ctx.save();
+
+        if (isSel) {
+          ctx.beginPath(); ctx.arc(node.x, node.y, r + 14, 0, Math.PI * 2);
+          ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4; ctx.stroke();
+        }
+
         ctx.beginPath();
-        ctx.moveTo(fort.x, fort.y);
-        ctx.lineTo(target.x, target.y);
-        ctx.stroke();
+        ctx.ellipse(node.x, node.y + r * 0.48, r * 0.98, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(15,23,42,0.65)"; ctx.fill();
+        ctx.strokeStyle = fac.color; ctx.lineWidth = 3; ctx.stroke();
+
+        ctx.fillStyle = fac.color;
+        ctx.strokeStyle = isSil ? "#f8fafc" : fac.light;
+        ctx.lineWidth = 2.5;
+
+        if (!isSil) {
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(node.x, node.y);
+          ctx.strokeStyle = "#0f172a";
+          ctx.fillStyle = "#ffffff";
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+
+          if (node.type === "fort") {
+            ctx.beginPath();
+            ctx.moveTo(-13, -12);
+            ctx.lineTo(-7, -12); ctx.lineTo(-7, -7);
+            ctx.lineTo(-3, -7); ctx.lineTo(-3, -12);
+            ctx.lineTo(3, -12); ctx.lineTo(3, -7);
+            ctx.lineTo(7, -7); ctx.lineTo(7, -12);
+            ctx.lineTo(13, -12);
+            ctx.lineTo(13, 2);
+            ctx.quadraticCurveTo(13, 13, 0, 17);
+            ctx.quadraticCurveTo(-13, 13, -13, 2);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          } else if (node.type === "city") {
+            ctx.fillRect(-16, 1, 10, 11); ctx.strokeRect(-16, 1, 10, 11);
+            ctx.fillRect(-5, -7, 12, 19); ctx.strokeRect(-5, -7, 12, 19);
+            ctx.fillRect(7, 2, 10, 10); ctx.strokeRect(7, 2, 10, 10);
+          } else if (node.type === "castle") {
+            ctx.beginPath();
+            ctx.moveTo(-16, 12);
+            ctx.lineTo(-18, -8);
+            ctx.lineTo(-8, 1);
+            ctx.lineTo(0, -16);
+            ctx.lineTo(8, 1);
+            ctx.lineTo(18, -8);
+            ctx.lineTo(16, 12);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          } else if (node.type === "stable") {
+            ctx.beginPath();
+            ctx.arc(0, -1, 10, Math.PI * 0.82, Math.PI * 0.18, true);
+            ctx.lineWidth = 4.2;
+            ctx.strokeStyle = "#ffffff";
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(-8, 12); ctx.lineTo(0, 6); ctx.lineTo(8, 12);
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          } else if (node.type === "cannon") {
+            ctx.beginPath();
+            ctx.moveTo(-13, 9); ctx.lineTo(11, -11);
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = "#ffffff";
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(0, 0, 13, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#fef08a";
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, -9, 4.5, 0, Math.PI * 2);
+            ctx.moveTo(0, -4.5); ctx.lineTo(0, 14);
+            ctx.moveTo(-8, 2); ctx.lineTo(8, 2);
+            ctx.moveTo(-12, 6);
+            ctx.quadraticCurveTo(-9, 15, 0, 15);
+            ctx.quadraticCurveTo(9, 15, 12, 6);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else {
+          const x = node.x;
+          const y = node.y;
+          const baseY = y + r * 0.48;
+
+          if (node.type === "fort") {
+            ctx.beginPath();
+            ctx.moveTo(x - 24, baseY);
+            ctx.lineTo(x - 24, y - 20);
+            ctx.lineTo(x - 16, y - 20); ctx.lineTo(x - 16, y - 13);
+            ctx.lineTo(x - 8, y - 13);  ctx.lineTo(x - 8, y - 20);
+            ctx.lineTo(x + 8, y - 20);  ctx.lineTo(x + 8, y - 13);
+            ctx.lineTo(x + 16, y - 13); ctx.lineTo(x + 16, y - 20);
+            ctx.lineTo(x + 24, y - 20);
+            ctx.lineTo(x + 24, baseY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#0f172a";
+            ctx.beginPath();
+            ctx.arc(x, baseY - 2, 7.5, Math.PI, 0);
+            ctx.lineTo(x + 7.5, baseY);
+            ctx.lineTo(x - 7.5, baseY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "#fde68a";
+            ctx.fillRect(x - 16, y - 4, 4, 5);
+            ctx.fillRect(x + 12, y - 4, 4, 5);
+          } else if (node.type === "city") {
+            const houses = [
+              { ox: -24, w: 18, h: 19, roof: "#cbd5e1" },
+              { ox: 6,   w: 18, h: 17, roof: "#e2e8f0" },
+              { ox: -10, w: 22, h: 27, roof: "#f8fafc" }
+            ];
+            ctx.fillStyle = fac.dark;
+            ctx.fillRect(x - 19, baseY - 31, 5, 13);
+            ctx.strokeRect(x - 19, baseY - 31, 5, 13);
+
+            for (const h of houses) {
+              const hx = x + h.ox;
+              const topY = baseY - h.h;
+              ctx.fillStyle = fac.color;
+              ctx.fillRect(hx, topY, h.w, h.h);
+              ctx.strokeRect(hx, topY, h.w, h.h);
+
+              ctx.fillStyle = h.roof;
+              ctx.beginPath();
+              ctx.moveTo(hx - 3, topY);
+              ctx.lineTo(hx + h.w * 0.5, topY - 11);
+              ctx.lineTo(hx + h.w + 3, topY);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+
+              ctx.fillStyle = "#fef08a";
+              ctx.fillRect(hx + 3, topY + 5, 3.5, 4);
+              if (h.w >= 20) ctx.fillRect(hx + h.w - 6.5, topY + 5, 3.5, 4);
+            }
+          } else if (node.type === "castle") {
+            ctx.fillStyle = fac.dark;
+            ctx.fillRect(x - 29, baseY - 22, 11, 22);
+            ctx.strokeRect(x - 29, baseY - 22, 11, 22);
+            ctx.fillRect(x + 18, baseY - 22, 11, 22);
+            ctx.strokeRect(x + 18, baseY - 22, 11, 22);
+
+            ctx.fillStyle = "#e2e8f0";
+            for (const tx of [x - 23.5, x + 23.5]) {
+              ctx.beginPath();
+              ctx.moveTo(tx - 8, baseY - 22);
+              ctx.lineTo(tx, baseY - 34);
+              ctx.lineTo(tx + 8, baseY - 22);
+              ctx.closePath();
+              ctx.fill(); ctx.stroke();
+            }
+
+            ctx.fillStyle = fac.color;
+            ctx.fillRect(x - 16, baseY - 34, 32, 34);
+            ctx.strokeRect(x - 16, baseY - 34, 32, 34);
+            ctx.fillRect(x - 11, baseY - 46, 22, 12);
+            ctx.strokeRect(x - 11, baseY - 46, 22, 12);
+
+            ctx.fillStyle = "#f8fafc";
+            ctx.beginPath();
+            ctx.moveTo(x - 23, baseY - 33);
+            ctx.lineTo(x, baseY - 46);
+            ctx.lineTo(x + 23, baseY - 33);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(x - 16, baseY - 46);
+            ctx.lineTo(x, baseY - 60);
+            ctx.lineTo(x + 16, baseY - 46);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(x, baseY - 60); ctx.lineTo(x, baseY - 70); ctx.stroke();
+            ctx.fillStyle = "#fde047";
+            ctx.beginPath();
+            ctx.moveTo(x, baseY - 70); ctx.lineTo(x + 11, baseY - 66); ctx.lineTo(x, baseY - 62);
+            ctx.closePath(); ctx.fill();
+          } else if (node.type === "stable") {
+            ctx.fillStyle = fac.color;
+            ctx.beginPath();
+            ctx.moveTo(x - 24, baseY);
+            ctx.lineTo(x - 24, y - 8);
+            ctx.lineTo(x, y - 28);
+            ctx.lineTo(x + 24, y - 8);
+            ctx.lineTo(x + 24, baseY);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            ctx.fillStyle = "rgba(15,23,42,0.75)";
+            ctx.fillRect(x - 11, baseY - 17, 22, 17);
+
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(x, baseY - 10, 6.2, Math.PI * 0.85, Math.PI * 0.15, true);
+            ctx.stroke();
+
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(x - 8, y - 25); ctx.lineTo(x, y - 32); ctx.lineTo(x + 8, y - 25);
+            ctx.stroke();
+          } else if (node.type === "cannon") {
+            ctx.save();
+            ctx.translate(x, y - 2);
+            ctx.rotate(-0.48);
+            ctx.fillStyle = fac.light;
+            ctx.fillRect(-10, -7, 34, 14);
+            ctx.strokeRect(-10, -7, 34, 14);
+            ctx.fillStyle = "#fef08a";
+            ctx.fillRect(21, -9, 6, 18);
+            ctx.strokeRect(21, -9, 6, 18);
+            ctx.restore();
+
+            ctx.fillStyle = "#1e293b";
+            ctx.strokeStyle = "#f8fafc";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.arc(x - 6, baseY - 5, 9.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.beginPath(); ctx.arc(x + 9, baseY - 5, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+            ctx.strokeStyle = "rgba(251,146,60,0.85)";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.arc(x, y - 4, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+          } else {
+            ctx.fillStyle = "#92400e";
+            ctx.fillRect(x - 28, baseY - 7, 56, 8);
+            ctx.strokeRect(x - 28, baseY - 7, 56, 8);
+
+            ctx.fillStyle = "#f8fafc";
+            ctx.beginPath();
+            ctx.moveTo(x - 22, baseY - 7);
+            ctx.lineTo(x - 18, y - 28);
+            ctx.lineTo(x - 11, y - 28);
+            ctx.lineTo(x - 8, baseY - 7);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "#fbbf24";
+            ctx.beginPath(); ctx.arc(x - 14.5, y - 31, 4.5, 0, Math.PI * 2); ctx.fill();
+
+            ctx.fillStyle = fac.color;
+            ctx.beginPath();
+            ctx.moveTo(x - 4, baseY - 9);
+            ctx.lineTo(x + 25, baseY - 9);
+            ctx.lineTo(x + 19, baseY - 1);
+            ctx.lineTo(x + 2, baseY - 1);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            ctx.strokeStyle = "#f8fafc";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(x + 10, baseY - 9); ctx.lineTo(x + 10, y - 29); ctx.stroke();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.moveTo(x + 10, y - 28);
+            ctx.lineTo(x + 24, y - 14);
+            ctx.lineTo(x + 10, y - 12);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          }
+        }
+
+        if (node.type === "cannon" && node.owner >= 0) {
+          const prog = 1 - Math.max(0, node.cannonTimer / CANNON_INTERVAL);
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, r + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+          ctx.strokeStyle = "#fb923c"; ctx.lineWidth = 3.2; ctx.stroke();
+        }
+
+        ctx.font = "800 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillStyle = "rgba(248,250,252,0.88)";
+        ctx.fillText(meta.label, node.x, node.y - r - 4);
+
+        const label = String(Math.floor(node.troops));
+        const bw = Math.max(36, label.length * 11 + 14), bh = 21, by = node.y + r * 0.42;
+        ctx.fillStyle = "rgba(15,23,42,0.92)";
+        ctx.beginPath(); ctx.roundRect(node.x - bw / 2, by, bw, bh, 7); ctx.fill();
+        ctx.strokeStyle = fac.color; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#ffffff"; ctx.font = "900 14px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(label, node.x, by + bh / 2 + 0.5);
+
+        if (node.attackers.size > 0) drawBattleRatioBar(node, r);
+        ctx.restore();
       }
-    });
-  });
 
-  // ドラッグ中の矢印ガイド
-  if (state.dragStartFort) {
-    ctx.beginPath();
-    ctx.moveTo(state.dragStartFort.x, state.dragStartFort.y);
-    ctx.lineTo(state.mousePos.x, state.mousePos.y);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 6]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
+      function drawBattleRatioBar(node, radius) {
+        const segs = [];
+        let total = Math.max(0, node.troops);
+        if (node.troops > 0) segs.push({ fid: node.owner, cnt: node.troops });
+        for (const [aid, cnt] of node.attackers.entries()) {
+          if (cnt > 0) { segs.push({ fid: aid, cnt }); total += cnt; }
+        }
+        if (total <= 0 || segs.length === 0) return;
 
-  // 2. 移動中の兵士の描画
-  state.troops.forEach(troop => {
-    const color = FACTIONS[troop.factionId].color;
-    ctx.beginPath();
-    ctx.arc(troop.x, troop.y, 10, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(troop.count, troop.x, troop.y);
-  });
-
-  // 3. 砦の描画
-  state.forts.forEach(fort => {
-    const faction = FACTIONS[fort.factionId];
-
-    // 砦の本体
-    ctx.beginPath();
-    ctx.arc(fort.x, fort.y, fort.radius, 0, Math.PI * 2);
-    ctx.fillStyle = faction.color;
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#fff';
-    ctx.stroke();
-
-    // 兵士数テキスト
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(fort.soldiers, fort.x, fort.y);
-
-    // 旗の描画
-    if (state.flags[fort.factionId] === fort.id) {
-      drawFlag(fort.x, fort.y - fort.radius - 4, faction.color);
-    }
-  });
-
-  // ゲーム終了オーバーレイ
-  if (state.gameOver) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 36px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${state.winner.name} の勝利！`, canvas.width / 2, canvas.height / 2 - 20);
-    ctx.font = '18px sans-serif';
-    ctx.fillText('ページを再読み込み（F5）で再戦できます', canvas.width / 2, canvas.height / 2 + 25);
-  }
-}
-
-function drawFlag(x, y, color) {
-  // 旗竿
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x, y - 22);
-  ctx.strokeStyle = '#f1c40f';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // 旗の布
-  ctx.beginPath();
-  ctx.moveTo(x, y - 22);
-  ctx.lineTo(x + 16, y - 16);
-  ctx.lineTo(x, y - 10);
-  ctx.closePath();
-  ctx.fillStyle = '#f1c40f';
-  ctx.fill();
-}
-
-/**
- * ==========================================
- * 7. メインループ＆入力イベント
- * ==========================================
- */
-let lastTime = performance.now();
-
-function gameLoop(now) {
-  const dt = (now - lastTime) / 1000;
-  lastTime = now;
-
-  if (!state.gameOver) {
-    // 補給タイマー更新
-    state.supplyTimer -= dt;
-    if (state.supplyTimer <= 0) {
-      processSupply();
-      state.supplyTimer = CONFIG.SUPPLY_INTERVAL;
-    }
-
-    // UIタイマー更新
-    document.getElementById('timer-text').textContent = Math.max(0, state.supplyTimer).toFixed(1);
-    const pct = ((CONFIG.SUPPLY_INTERVAL - state.supplyTimer) / CONFIG.SUPPLY_INTERVAL) * 100;
-    document.getElementById('supply-bar').style.width = `${pct}%`;
-
-    // 兵士移動更新
-    for (let i = state.troops.length - 1; i >= 0; i--) {
-      const arrived = state.troops[i].update(dt);
-      if (arrived) {
-        resolveArrival(state.troops[i]);
-        state.troops.splice(i, 1);
+        const barW = 74, barH = 10, bx = node.x - barW / 2, by = node.y - radius - 28;
+        ctx.save();
+        ctx.fillStyle = "rgba(15,23,42,0.92)";
+        ctx.beginPath(); ctx.roundRect(bx - 2, by - 2, barW + 4, barH + 4, 5); ctx.fill();
+        let cx = bx;
+        for (const s of segs) {
+          const w = (s.cnt / total) * barW;
+          ctx.fillStyle = (FACTIONS[s.fid] || FACTIONS[-1]).color;
+          ctx.fillRect(cx, by, w, barH);
+          cx += w;
+        }
+        ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 1.2;
+        ctx.strokeRect(bx, by, barW, barH);
+        ctx.restore();
       }
-    }
 
-    // AI更新
-    updateAI(dt);
+      function drawMinimap() {
+        const mw = miniCanvas.width, mh = miniCanvas.height;
+        const sx = mw / WORLD_W, sy = mh / WORLD_H;
+        miniCtx.clearRect(0, 0, mw, mh);
+        miniCtx.fillStyle = "#0f172a";
+        miniCtx.fillRect(0, 0, mw, mh);
 
-    // 勝敗判定
-    checkWinCondition();
-  }
+        if (state.river) {
+          miniCtx.fillStyle = "#0284c7";
+          miniCtx.fillRect(state.river.x1 * sx, 0, (state.river.x2 - state.river.x1) * sx, mh);
+        }
+        for (const [a, b] of state.edges) {
+          const na = state.nodes[a], nb = state.nodes[b];
+          if (!na || !nb) continue;
+          miniCtx.strokeStyle = isSeaLane(na, nb) ? "rgba(56,189,248,0.6)" : "rgba(148,163,184,0.28)";
+          miniCtx.lineWidth = 1.5;
+          miniCtx.beginPath(); miniCtx.moveTo(na.x * sx, na.y * sy); miniCtx.lineTo(nb.x * sx, nb.y * sy); miniCtx.stroke();
+        }
+        for (const sq of state.squads) {
+          miniCtx.fillStyle = (FACTIONS[sq.owner] || FACTIONS[-1]).light;
+          miniCtx.beginPath(); miniCtx.arc(sq.x * sx, sq.y * sy, 2.5, 0, Math.PI * 2); miniCtx.fill();
+        }
+        for (const n of state.nodes) {
+          const fac = FACTIONS[n.owner] || FACTIONS[-1];
+          const nr = n.type === "city" ? 6 : 4.5;
+          miniCtx.fillStyle = fac.color;
+          miniCtx.beginPath(); miniCtx.arc(n.x * sx, n.y * sy, nr, 0, Math.PI * 2); miniCtx.fill();
+          if (state.rallyNodeId[0] === n.id) {
+            miniCtx.strokeStyle = "#fde047"; miniCtx.lineWidth = 2;
+            miniCtx.beginPath(); miniCtx.arc(n.x * sx, n.y * sy, nr + 3, 0, Math.PI * 2); miniCtx.stroke();
+          }
+        }
+        const tl = screenToWorld(0, 0), br = screenToWorld(state.viewW, state.viewH);
+        miniCtx.strokeStyle = "rgba(255,255,255,0.9)"; miniCtx.lineWidth = 2;
+        miniCtx.strokeRect(tl.x * sx, tl.y * sy, (br.x - tl.x) * sx, (br.y - tl.y) * sy);
+      }
 
-  draw();
-  requestAnimationFrame(gameLoop);
-}
+      // ==========================================
+      // 11. 入力（初回操作で即SE解錠・ミニマップ・ピンチズーム・派兵）
+      // ==========================================
+      const unlockHandler = () => sfx.unlock();
+      window.addEventListener("pointerdown", unlockHandler, { passive: true, capture: true });
+      window.addEventListener("touchstart", unlockHandler, { passive: true, capture: true });
+      window.addEventListener("mousedown", unlockHandler, { passive: true, capture: true });
+      window.addEventListener("keydown", (e) => {
+        sfx.unlock();
+        if (e.code === "Space") state.spaceDown = true;
+      }, { capture: true });
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Space") state.spaceDown = false;
+      });
 
-// マウス座標取得ヘルパー
-function getMousePos(e) {
-  const rect = canvas.getBoundingClientRect();
-  return {
-    x: e.clientX - rect.left,
-    y: e.clientY - rect.top
-  };
-}
+      let miniDragging = false;
+      function moveCameraFromMinimap(clientX, clientY) {
+        const rect = miniCanvas.getBoundingClientRect();
+        state.camera.x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * WORLD_W;
+        state.camera.y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)) * WORLD_H;
+        clampCamera();
+      }
+      miniCanvas.addEventListener("mousedown", (e) => { e.stopPropagation(); miniDragging = true; moveCameraFromMinimap(e.clientX, e.clientY); });
+      window.addEventListener("mousemove", (e) => { if (miniDragging) moveCameraFromMinimap(e.clientX, e.clientY); });
+      window.addEventListener("mouseup", () => { miniDragging = false; });
+      miniCanvas.addEventListener("touchstart", (e) => { e.preventDefault(); e.stopPropagation(); if (e.touches[0]) { miniDragging = true; moveCameraFromMinimap(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+      miniCanvas.addEventListener("touchmove", (e) => { e.preventDefault(); e.stopPropagation(); if (miniDragging && e.touches[0]) moveCameraFromMinimap(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+      miniCanvas.addEventListener("touchend", (e) => { e.preventDefault(); e.stopPropagation(); miniDragging = false; }, { passive: false });
 
-function getFortAt(pos) {
-  return state.forts.find(f => Math.hypot(f.x - pos.x, f.y - pos.y) <= f.radius + 5);
-}
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      canvas.addEventListener("mousedown", (e) => {
+        if (e.button === 1 || e.button === 2 || state.spaceDown) {
+          state.isPanning = true; state.panLast = { x: e.clientX, y: e.clientY }; return;
+        }
+        if (e.button === 0) {
+          const wp = screenToWorld(e.clientX, e.clientY);
+          const hit = findNodeAtWorld(wp.x, wp.y, 18);
+          if (hit && hit.owner === 0) {
+            state.selectedNodeIds.clear(); state.selectedNodeIds.add(hit.id);
+            state.isDraggingDispatch = true; state.dragStartNodeId = hit.id; state.dragMoved = false;
+            state.dragWorldPos = wp; state.hoveredNodeId = hit.id; sfx.playSelect();
+          } else {
+            state.selectedNodeIds.clear(); state.isPanning = true; state.panLast = { x: e.clientX, y: e.clientY };
+          }
+        }
+      });
 
-canvas.addEventListener('mousedown', (e) => {
-  const pos = getMousePos(e);
-  const fort = getFortAt(pos);
-  if (fort && fort.factionId === 1) {
-    state.dragStartFort = fort;
-    state.mousePos = pos;
-  }
-});
+      window.addEventListener("mousemove", (e) => {
+        if (miniDragging) return;
+        if (state.isPanning && state.panLast) {
+          state.camera.x -= (e.clientX - state.panLast.x) / state.camera.zoom;
+          state.camera.y -= (e.clientY - state.panLast.y) / state.camera.zoom;
+          clampCamera(); state.panLast = { x: e.clientX, y: e.clientY }; return;
+        }
+        if (state.isDraggingDispatch) {
+          const wp = screenToWorld(e.clientX, e.clientY);
+          state.dragWorldPos = wp;
+          const hit = findNodeAtWorld(wp.x, wp.y, 22);
+          state.hoveredNodeId = hit ? hit.id : null;
+          if (!hit || hit.id !== state.dragStartNodeId) state.dragMoved = true;
+          if (hit && hit.owner === 0 && !state.selectedNodeIds.has(hit.id)) { state.selectedNodeIds.add(hit.id); sfx.playSelect(); }
+        }
+      });
 
-canvas.addEventListener('mousemove', (e) => {
-  if (state.dragStartFort) {
-    state.mousePos = getMousePos(e);
-  }
-});
+      window.addEventListener("mouseup", (e) => {
+        if (state.isPanning) { state.isPanning = false; state.panLast = null; }
+        if (state.isDraggingDispatch) {
+          const wp = screenToWorld(e.clientX, e.clientY);
+          const target = findNodeAtWorld(wp.x, wp.y, 22);
+          if (target) {
+            if (!state.dragMoved && target.id === state.dragStartNodeId && target.owner === 0) handleOwnedNodeTap(target);
+            else for (const sid of state.selectedNodeIds) { const src = state.nodes[sid]; if (src && src.id !== target.id) dispatchTroops(src, target, state.sendRatio); }
+          }
+          state.isDraggingDispatch = false; state.dragStartNodeId = null; state.dragMoved = false; state.dragWorldPos = null; state.hoveredNodeId = null;
+        }
+      });
 
-canvas.addEventListener('mouseup', (e) => {
-  if (state.dragStartFort) {
-    const pos = getMousePos(e);
-    const targetFort = getFortAt(pos);
-    if (targetFort && targetFort.id !== state.dragStartFort.id) {
-      sendTroops(state.dragStartFort, targetFort, state.selectedRatio);
-    }
-    state.dragStartFort = null;
-  }
-});
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        zoomAtScreenPoint(e.clientX, e.clientY, state.camera.zoom * (e.deltaY < 0 ? 1.12 : 0.89));
+      }, { passive: false });
 
-// ダブルクリックで旗移動
-canvas.addEventListener('dblclick', (e) => {
-  const pos = getMousePos(e);
-  const fort = getFortAt(pos);
-  if (fort && fort.factionId === 1) {
-    moveFlag(1, fort.id);
-  }
-});
+      canvas.addEventListener("touchstart", (e) => {
+        e.preventDefault();
+        if (e.touches.length === 2) {
+          state.isDraggingDispatch = false; state.dragWorldPos = null; state.isPanning = false;
+          const t0 = e.touches[0], t1 = e.touches[1];
+          state.pinchLastDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          state.pinchLastMid = { x: (t0.clientX + t1.clientX) * 0.5, y: (t0.clientY + t1.clientY) * 0.5 };
+          return;
+        }
+        if (e.touches.length === 1) {
+          const t = e.touches[0], wp = screenToWorld(t.clientX, t.clientY), hit = findNodeAtWorld(wp.x, wp.y, 20);
+          if (hit && hit.owner === 0) {
+            state.selectedNodeIds.clear(); state.selectedNodeIds.add(hit.id);
+            state.isDraggingDispatch = true; state.dragStartNodeId = hit.id; state.dragMoved = false;
+            state.dragWorldPos = wp; state.hoveredNodeId = hit.id; sfx.playSelect();
+          } else {
+            state.selectedNodeIds.clear(); state.isPanning = true; state.panLast = { x: t.clientX, y: t.clientY };
+          }
+        }
+      }, { passive: false });
 
-// 割合ボタンUI生成
-const ratioContainer = document.getElementById('ratio-buttons');
-for (let i = 1; i <= 10; i++) {
-  const btn = document.createElement('button');
-  btn.className = 'ratio-btn' + (i === 5 ? ' active' : '');
-  btn.textContent = `${i * 10}%`;
-  btn.onclick = () => setRatio(i / 10, btn);
-  ratioContainer.appendChild(btn);
-}
+      canvas.addEventListener("touchmove", (e) => {
+        e.preventDefault();
+        if (e.touches.length === 2) {
+          const t0 = e.touches[0], t1 = e.touches[1];
+          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          const mid = { x: (t0.clientX + t1.clientX) * 0.5, y: (t0.clientY + t1.clientY) * 0.5 };
+          if (state.pinchLastMid) {
+            state.camera.x -= (mid.x - state.pinchLastMid.x) / state.camera.zoom;
+            state.camera.y -= (mid.y - state.pinchLastMid.y) / state.camera.zoom;
+            clampCamera();
+          }
+          if (state.pinchLastDist && state.pinchLastDist > 0) zoomAtScreenPoint(mid.x, mid.y, state.camera.zoom * (dist / state.pinchLastDist));
+          state.pinchLastDist = dist; state.pinchLastMid = mid;
+          return;
+        }
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          if (state.isDraggingDispatch) {
+            const wp = screenToWorld(t.clientX, t.clientY);
+            state.dragWorldPos = wp;
+            const hit = findNodeAtWorld(wp.x, wp.y, 24);
+            state.hoveredNodeId = hit ? hit.id : null;
+            if (!hit || hit.id !== state.dragStartNodeId) state.dragMoved = true;
+            if (hit && hit.owner === 0 && !state.selectedNodeIds.has(hit.id)) { state.selectedNodeIds.add(hit.id); sfx.playSelect(); }
+          } else if (state.isPanning && state.panLast) {
+            state.camera.x -= (t.clientX - state.panLast.x) / state.camera.zoom;
+            state.camera.y -= (t.clientY - state.panLast.y) / state.camera.zoom;
+            clampCamera(); state.panLast = { x: t.clientX, y: t.clientY };
+          }
+        }
+      }, { passive: false });
 
-function setRatio(val, activeBtn) {
-  state.selectedRatio = val;
-  document.querySelectorAll('.ratio-btn').forEach(b => b.classList.remove('active'));
-  if (activeBtn) activeBtn.classList.add('active');
-}
+      canvas.addEventListener("touchend", (e) => {
+        e.preventDefault();
+        if (e.touches.length < 2) { state.pinchLastDist = null; state.pinchLastMid = null; }
+        if (e.touches.length === 0) {
+          if (state.isDraggingDispatch && e.changedTouches[0]) {
+            const t = e.changedTouches[0], wp = screenToWorld(t.clientX, t.clientY), target = findNodeAtWorld(wp.x, wp.y, 24);
+            if (target) {
+              if (!state.dragMoved && target.id === state.dragStartNodeId && target.owner === 0) handleOwnedNodeTap(target);
+              else for (const sid of state.selectedNodeIds) { const src = state.nodes[sid]; if (src && src.id !== target.id) dispatchTroops(src, target, state.sendRatio); }
+            }
+          }
+          state.isDraggingDispatch = false; state.dragStartNodeId = null; state.dragMoved = false;
+          state.dragWorldPos = null; state.hoveredNodeId = null; state.isPanning = false; state.panLast = null;
+        }
+      }, { passive: false });
 
-// キーボードショートカット (1~9, 0で割合変更)
-window.addEventListener('keydown', (e) => {
-  if (e.key >= '1' && e.key <= '9') {
-    const idx = parseInt(e.key) - 1;
-    const btns = document.querySelectorAll('.ratio-btn');
-    setRatio((idx + 1) / 10, btns[idx]);
-  } else if (e.key === '0') {
-    const btns = document.querySelectorAll('.ratio-btn');
-    setRatio(1.0, btns[9]);
-  }
-});
+      function handleOwnedNodeTap(node) {
+        state.rallyNodeId[0] = node.id;
+        state.rallyPos[0] = { x: node.x, y: node.y };
+        sfx.playFlag();
+      }
 
-// 起動
-initMap();
-requestAnimationFrame(gameLoop);
-</script>
+      // ==========================================
+      // 12. HUDボタン＆メインループ
+      // ==========================================
+      const btnStyle = document.getElementById("btn-style");
+      btnStyle.addEventListener("click", () => {
+        sfx.unlock();
+        state.visualMode = state.visualMode === "silhouette" ? "classic" : "silhouette";
+        btnStyle.textContent = state.visualMode === "silhouette" ? "街並み" : "シンプル";
+        sfx.playSelect();
+      });
+
+      document.getElementById("btn-next").addEventListener("click", () => { sfx.unlock(); loadMap(state.mapIndex + 1); sfx.playSelect(); });
+      document.getElementById("btn-restart").addEventListener("click", () => { sfx.unlock(); loadMap(state.mapIndex); sfx.playSelect(); });
+      document.getElementById("btn-end-rematch").addEventListener("click", () => { sfx.unlock(); loadMap(state.mapIndex + 1); sfx.playSelect(); });
+
+      const ratioSlider = document.getElementById("ratio-slider");
+      const ratioValue = document.getElementById("ratio-value");
+      function setSendRatio(val) {
+        const clamped = Math.max(10, Math.min(100, Math.round(val / 10) * 10));
+        state.sendRatio = clamped / 100;
+        ratioSlider.value = String(clamped);
+        ratioValue.textContent = `${clamped}%`;
+      }
+      ratioSlider.addEventListener("input", () => {
+        sfx.unlock();
+        setSendRatio(parseInt(ratioSlider.value, 10));
+        sfx.playSelect();
+      });
+      document.getElementById("btn-ratio-minus").addEventListener("click", () => {
+        sfx.unlock();
+        setSendRatio(state.sendRatio * 100 - 10);
+        sfx.playSelect();
+      });
+      document.getElementById("btn-ratio-plus").addEventListener("click", () => {
+        sfx.unlock();
+        setSendRatio(state.sendRatio * 100 + 10);
+        sfx.playSelect();
+      });
+
+      let lastTime = performance.now();
+      function loop(now) {
+        try {
+          const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+          lastTime = now;
+          update(dt);
+          draw();
+        } catch (err) {
+          showError(err && err.message ? err.message : String(err));
+        }
+        requestAnimationFrame(loop);
+      }
+
+      loadMap(0);
+      requestAnimationFrame(loop);
+    })();
+  </script>
 </body>
 </html>
