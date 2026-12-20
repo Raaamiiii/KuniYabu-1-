@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>国に敗れて山河あり - プロトタイプ</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: #1a1c20;
+    color: #f0f0f0;
+    font-family: 'Helvetica Neue', Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow-x: hidden;
+  }
+  #header {
+    width: 100%;
+    max-width: 800px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 12px;
+    box-sizing: border-box;
+  }
+  #timer-box {
+    font-size: 16px;
+    font-weight: bold;
+    background: #2b2e36;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1px solid #444;
+  }
+  #supply-gauge {
+    width: 100px;
+    height: 10px;
+    background: #444;
+    border-radius: 5px;
+    overflow: hidden;
+    display: inline-block;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  #supply-bar {
+    width: 0%;
+    height: 100%;
+    background: #4caf50;
+  }
+  canvas {
+    background-color: #242830;
+    border: 2px solid #444;
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    /* 画面スクロール・ズームを防止してドラッグを優先 */
+    touch-action: none;
+    max-width: 98vw;
+    height: auto;
+  }
+  #controls {
+    width: 100%;
+    max-width: 800px;
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: #2b2e36;
+    padding: 10px 12px;
+    border-radius: 8px;
+    box-sizing: border-box;
+  }
+  #ratio-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ratio-btn {
+    background: #3a3f4b;
+    color: #fff;
+    border: 1px solid #555;
+    padding: 6px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 13px;
+  }
+  .ratio-btn.active {
+    background: #2196f3;
+    border-color: #64b5f6;
+  }
+  #guide {
+    font-size: 12px;
+    color: #bbb;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div><strong>国に敗れて山河あり (v0.11)</strong></div>
+  <div id="timer-box">
+    補給: <span id="timer-text">15.0</span>s
+    <div id="supply-gauge"><div id="supply-bar"></div></div>
+  </div>
+</div>
+
+<canvas id="gameCanvas" width="800" height="520"></canvas>
+
+<div id="controls">
+  <div id="ratio-row">
+    <span style="font-size: 13px; margin-right: 4px;">派兵割合:</span>
+    <span id="ratio-buttons"></span>
+  </div>
+  <div id="guide">
+    【操作】自軍の砦から隣の砦へドラッグで派兵 / 自軍の砦をタップ(クリック)で旗を移動
+  </div>
+</div>
+
+<script>
+const CONFIG = {
+  SUPPLY_INTERVAL: 15.0,
+  SOLDIER_SPEED: 90,
+  BASE_SUPPLY_PER_FORT: 5,
+  AI_ACTION_INTERVAL: 2.5
+};
+
+const FACTIONS = {
+  0: { id: 0, name: '中立', color: '#7f8c8d', isAI: false, isNeutral: true },
+  1: { id: 1, name: 'プレイヤー', color: '#3498db', isAI: false, isNeutral: false },
+  2: { id: 2, name: '敵軍A', color: '#e74c3c', isAI: true, isNeutral: false }
+};
+
+class Fort {
+  constructor(id, x, y, factionId, soldiers, type = 'fort') {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.factionId = factionId;
+    this.soldiers = soldiers;
+    this.type = type;
+    this.neighbors = [];
+    this.radius = type === 'castle' ? 30 : 24;
+  }
+}
+
+class Troop {
+  constructor(fromFort, toFort, factionId, count) {
+    this.fromFort = fromFort;
+    this.toFort = toFort;
+    this.factionId = factionId;
+    this.count = count;
+    this.x = fromFort.x;
+    this.y = fromFort.y;
+    
+    const dx = toFort.x - fromFort.x;
+    const dy = toFort.y - fromFort.y;
+    const dist = Math.hypot(dx, dy);
+    this.vx = (dx / dist) * CONFIG.SOLDIER_SPEED;
+    this.vy = (dy / dist) * CONFIG.SOLDIER_SPEED;
+    this.remainingDist = dist;
+  }
+
+  update(dt) {
+    const moveDist = CONFIG.SOLDIER_SPEED * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.remainingDist -= moveDist;
+    return this.remainingDist <= 0;
+  }
+}
+
+const state = {
+  forts: [],
+  troops: [],
+  flags: {},
+  supplyTimer: CONFIG.SUPPLY_INTERVAL,
+  selectedRatio: 0.5,
+  dragStartFort: null,
+  mousePos: { x: 0, y: 0 },
+  aiTimer: 0,
+  gameOver: false,
+  winner: null
+};
+
+function initMap() {
+  state.forts = [
+    new Fort(0, 100, 260, 1, 30),
+    new Fort(1, 240, 130, 0, 15),
+    new Fort(2, 240, 390, 0, 15),
+    new Fort(3, 400, 100, 0, 20),
+    new Fort(4, 400, 260, 0, 25),
+    new Fort(5, 400, 420, 0, 20),
+    new Fort(6, 560, 130, 0, 15),
+    new Fort(7, 560, 390, 0, 15),
+    new Fort(8, 700, 260, 2, 30)
+  ];
+
+  const edges = [
+    [0, 1], [0, 2],
+    [1, 3], [1, 4],
+    [2, 4], [2, 5],
+    [3, 4], [3, 6],
+    [4, 5], [4, 6], [4, 7],
+    [5, 7],
+    [6, 8], [7, 8]
+  ];
+
+  edges.forEach(([a, b]) => {
+    state.forts[a].neighbors.push(b);
+    state.forts[b].neighbors.push(a);
+  });
+
+  state.flags[1] = 0;
+  state.flags[2] = 8;
+}
+
+function sendTroops(fromFort, toFort, ratio) {
+  if (fromFort.factionId === 0) return;
+  if (!fromFort.neighbors.includes(toFort.id)) return;
+  
+  const sendCount = Math.floor(fromFort.soldiers * ratio);
+  if (sendCount <= 0) return;
+
+  fromFort.soldiers -= sendCount;
+  state.troops.push(new Troop(fromFort, toFort, fromFort.factionId, sendCount));
+}
+
+function moveFlag(factionId, fortId) {
+  const fort = state.forts[fortId];
+  if (fort && fort.factionId === factionId) {
+    state.flags[factionId] = fortId;
+  }
+}
+
+function processSupply() {
+  Object.values(FACTIONS).forEach(faction => {
+    if (faction.isNeutral) return;
+    const ownedForts = state.forts.filter(f => f.factionId === faction.id);
+    if (ownedForts.length === 0) return;
+
+    const supplyAmount = ownedForts.length * CONFIG.BASE_SUPPLY_PER_FORT;
+    let flagFortId = state.flags[faction.id];
+    let targetFort = state.forts[flagFortId];
+
+    if (!targetFort || targetFort.factionId !== faction.id) {
+      targetFort = ownedForts[0];
+      state.flags[faction.id] = targetFort.id;
+    }
+
+    targetFort.soldiers += supplyAmount;
+  });
+}
+
+function resolveArrival(troop) {
+  const target = troop.toFort;
+  if (target.factionId === troop.factionId) {
+    target.soldiers += troop.count;
+    return;
+  }
+
+  const attackPower = troop.count;
+  const defensePower = target.soldiers;
+
+  if (attackPower > defensePower) {
+    const oldFaction = target.factionId;
+    target.factionId = troop.factionId;
+    target.soldiers = attackPower - defensePower;
+    if (state.flags[oldFaction] === target.id) {
+      delete state.flags[oldFaction];
+    }
+  } else {
+    target.soldiers = defensePower - attackPower;
+  }
+}
+
+function checkWinCondition() {
+  const activeFactions = new Set();
+  state.forts.forEach(f => { if (f.factionId !== 0) activeFactions.add(f.factionId); });
+  state.troops.forEach(t => { if (t.factionId !== 0) activeFactions.add(t.factionId); });
+
+  if (activeFactions.size === 1) {
+    state.gameOver = true;
+    const winnerId = Array.from(activeFactions)[0];
+    state.winner = FACTIONS[winnerId];
+  }
+}
+
+function updateAI(dt) {
+  state.aiTimer += dt;
+  if (state.aiTimer < CONFIG.AI_ACTION_INTERVAL) return;
+  state.aiTimer = 0;
+
+  Object.values(FACTIONS).forEach(faction => {
+    if (!faction.isAI) return;
+    const myForts = state.forts.filter(f => f.factionId === faction.id);
+    if (myForts.length === 0) return;
+
+    const frontLineForts = myForts.filter(f => 
+      f.neighbors.some(nId => state.forts[nId].factionId !== faction.id)
+    );
+    if (frontLineForts.length > 0) {
+      frontLineForts.sort((a, b) => a.soldiers - b.soldiers);
+      moveFlag(faction.id, frontLineForts[0].id);
+    }
+
+    myForts.forEach(fort => {
+      if (fort.soldiers < 10) return;
+      const neighbors = fort.neighbors.map(id => state.forts[id]);
+      const enemyNeighbors = neighbors.filter(n => n.factionId !== faction.id);
+
+      if (enemyNeighbors.length > 0) {
+        enemyNeighbors.sort((a, b) => a.soldiers - b.soldiers);
+        const target = enemyNeighbors[0];
+        if (fort.soldiers > target.soldiers + 5) {
+          sendTroops(fort, target, 0.8);
+        }
+      } else {
+        const target = neighbors[Math.floor(Math.random() * neighbors.length)];
+        if (fort.soldiers > 20) {
+          sendTroops(fort, target, 0.5);
+        }
+      }
+    });
+  });
+}
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#4a505e';
+  state.forts.forEach(fort => {
+    fort.neighbors.forEach(nId => {
+      if (fort.id < nId) {
+        const target = state.forts[nId];
+        ctx.beginPath();
+        ctx.moveTo(fort.x, fort.y);
+        ctx.lineTo(target.x, target.y);
+        ctx.stroke();
+      }
+    });
+  });
+
+  if (state.dragStartFort) {
+    ctx.beginPath();
+    ctx.moveTo(state.dragStartFort.x, state.dragStartFort.y);
+    ctx.lineTo(state.mousePos.x, state.mousePos.y);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  state.troops.forEach(troop => {
+    const color = FACTIONS[troop.factionId].color;
+    ctx.beginPath();
+    ctx.arc(troop.x, troop.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(troop.count, troop.x, troop.y);
+  });
+
+  state.forts.forEach(fort => {
+    const faction = FACTIONS[fort.factionId];
+
+    ctx.beginPath();
+    ctx.arc(fort.x, fort.y, fort.radius, 0, Math.PI * 2);
+    ctx.fillStyle = faction.color;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fort.soldiers, fort.x, fort.y);
+
+    if (state.flags[fort.factionId] === fort.id) {
+      drawFlag(fort.x, fort.y - fort.radius - 4);
+    }
+  });
+
+  if (state.gameOver) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${state.winner.name} の勝利！`, canvas.width / 2, canvas.height / 2 - 20);
+    ctx.font = '18px sans-serif';
+    ctx.fillText('ページを再読み込みで再戦できます', canvas.width / 2, canvas.height / 2 + 25);
+  }
+}
+
+function drawFlag(x, y) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - 22);
+  ctx.strokeStyle = '#f1c40f';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x, y - 22);
+  ctx.lineTo(x + 18, y - 16);
+  ctx.lineTo(x, y - 10);
+  ctx.closePath();
+  ctx.fillStyle = '#f1c40f';
+  ctx.fill();
+}
+
+let lastTime = performance.now();
+
+function gameLoop(now) {
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+
+  if (!state.gameOver) {
+    state.supplyTimer -= dt;
+    if (state.supplyTimer <= 0) {
+      processSupply();
+      state.supplyTimer = CONFIG.SUPPLY_INTERVAL;
+    }
+
+    document.getElementById('timer-text').textContent = Math.max(0, state.supplyTimer).toFixed(1);
+    const pct = ((CONFIG.SUPPLY_INTERVAL - state.supplyTimer) / CONFIG.SUPPLY_INTERVAL) * 100;
+    document.getElementById('supply-bar').style.width = `${pct}%`;
+
+    for (let i = state.troops.length - 1; i >= 0; i--) {
+      const arrived = state.troops[i].update(dt);
+      if (arrived) {
+        resolveArrival(state.troops[i]);
+        state.troops.splice(i, 1);
+      }
+    }
+
+    updateAI(dt);
+    checkWinCondition();
+  }
+
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+// ==========================================
+// 統一ポインター入力（マウス＆タッチ両対応）
+// ==========================================
+function getCanvasPos(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY
+  };
+}
+
+function getFortAt(pos) {
+  // タッチしやすいよう当たり判定を少し広めに設定
+  return state.forts.find(f => Math.hypot(f.x - pos.x, f.y - pos.y) <= f.radius + 12);
+}
+
+function handlePointerDown(clientX, clientY) {
+  const pos = getCanvasPos(clientX, clientY);
+  const fort = getFortAt(pos);
+  if (fort && fort.factionId === 1) {
+    state.dragStartFort = fort;
+    state.mousePos = pos;
+  }
+}
+
+function handlePointerMove(clientX, clientY) {
+  if (state.dragStartFort) {
+    state.mousePos = getCanvasPos(clientX, clientY);
+  }
+}
+
+function handlePointerUp(clientX, clientY) {
+  if (state.dragStartFort) {
+    const pos = getCanvasPos(clientX, clientY);
+    const targetFort = getFortAt(pos);
+    if (targetFort) {
+      if (targetFort.id === state.dragStartFort.id) {
+        // 同じ砦の上で指を離した（タップ・クリック）場合は旗を移動
+        moveFlag(1, targetFort.id);
+      } else {
+        // 別の砦の上で離した場合は派兵
+        sendTroops(state.dragStartFort, targetFort, state.selectedRatio);
+      }
+    }
+    state.dragStartFort = null;
+  }
+}
+
+// Pointer Events（マウス・タッチ・ペンを統一処理）
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  handlePointerDown(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  e.preventDefault();
+  handlePointerMove(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  e.preventDefault();
+  canvas.releasePointerCapture(e.pointerId);
+  handlePointerUp(e.clientX, e.clientY);
+});
+
+// 割合ボタンUI生成
+const ratioContainer = document.getElementById('ratio-buttons');
+for (let i = 1; i <= 10; i++) {
+  const btn = document.createElement('button');
+  btn.className = 'ratio-btn' + (i === 5 ? ' active' : '');
+  btn.textContent = `${i * 10}%`;
+  btn.onclick = () => setRatio(i / 10, btn);
+  ratioContainer.appendChild(btn);
+}
+
+function setRatio(val, activeBtn) {
+  state.selectedRatio = val;
+  document.querySelectorAll('.ratio-btn').forEach(b => b.classList.remove('active'));
+  if (activeBtn) activeBtn.classList.add('active');
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key >= '1' && e.key <= '9') {
+    const idx = parseInt(e.key) - 1;
+    const btns = document.querySelectorAll('.ratio-btn');
+    setRatio((idx + 1) / 10, btns[idx]);
+  } else if (e.key === '0') {
+    const btns = document.querySelectorAll('.ratio-btn');
+    setRatio(1.0, btns[9]);
+  }
+});
+
+initMap();
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
